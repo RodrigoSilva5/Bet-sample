@@ -1,0 +1,6 @@
+{
+  "name": "Vortex Casino",
+  "description": "Plataforma de cassino cibernético brasileira com Crash Live, Mines, Dice, Slots 3x3, Plinko e depósito via PIX instantâneo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

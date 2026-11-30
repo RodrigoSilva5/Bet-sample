@@ -1,0 +1,323 @@
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { REEL_PHYSICS, SYMBOL_DEFS } from './config';
+import { pickSpinStripSymbol } from './SlotMath';
+import { SymbolId } from './types';
+
+export type ReelPhase = 'IDLE' | 'ANTICIPATION' | 'SPINNING' | 'OVERSHOOT';
+
+export function createSymbolNode(
+  symbolId: SymbolId,
+  textures: Record<string, Texture>,
+  colWidth: number,
+  rowHeight: number
+): Container {
+  const node = new Container();
+  node.label = symbolId;
+
+  const tileSize = Math.min(colWidth, rowHeight) * 0.84;
+
+  if (symbolId === 'BLANK') {
+    // Subtle empty jade-crimson recess shown only during Tigre da Sorte respins
+    const blankTile = new Graphics();
+    blankTile
+      .roundRect(-tileSize / 2, -tileSize / 2, tileSize, tileSize, 16)
+      .fill({ color: 0x1c0306, alpha: 0.42 })
+      .stroke({ width: 1.2, color: 0x78350f, alpha: 0.35 });
+    node.addChild(blankTile);
+    return node;
+  }
+
+  const def = SYMBOL_DEFS[symbolId];
+  const tex = textures[def.assetKey];
+
+  if (def.isJpgTile) {
+    const cardBg = new Graphics();
+    cardBg
+      .roundRect(-tileSize / 2, -tileSize / 2, tileSize, tileSize, 16)
+      .fill(0x3a070d)
+      .stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.92 });
+    node.addChild(cardBg);
+
+    const innerSize = tileSize - 6;
+    const mask = new Graphics();
+    mask.roundRect(-innerSize / 2, -innerSize / 2, innerSize, innerSize, 13).fill(0xffffff);
+    node.addChild(mask);
+
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(0.5);
+    const scale = innerSize / Math.max(tex.width || 1024, tex.height || 1024);
+    sprite.scale.set(scale);
+    sprite.mask = mask;
+    node.addChild(sprite);
+  } else {
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(0.5);
+    const opaqueDimMap: Record<string, number> = {
+      wild: 238,
+      ingot: 410,
+      ruyi: 455,
+    };
+    const targetVisualDim = opaqueDimMap[def.assetKey] || 320;
+    const scale = tileSize / targetVisualDim;
+    sprite.scale.set(scale);
+    node.addChild(sprite);
+  }
+
+  return node;
+}
+
+export class ReelColumn {
+  public readonly colIndex: number;
+  public readonly container = new Container();
+  public readonly cellNodes: Container[] = [];
+
+  private readonly textures: Record<string, Texture>;
+  private readonly colWidth: number;
+  private readonly rowHeight: number;
+  private readonly onColumnLanded: (colIndex: number) => void;
+
+  private phase: ReelPhase = 'IDLE';
+  private phaseElapsedMs = 0;
+  private offsetY = 0;
+  private currentSpeed = 0;
+  private targetMaxSpeed = REEL_PHYSICS.maxSpeedNormal;
+  private overshootRemainingMs = 0;
+  private readonly overshootDurationMs = 175;
+  private respinTargetSymbol: Exclude<SymbolId, 'WILD' | 'BLANK'> | null = null;
+  private lockedRows: [boolean, boolean, boolean] = [false, false, false];
+  private pendingSymbols: [SymbolId, SymbolId, SymbolId] | null = null;
+
+  constructor(
+    colIndex: number,
+    initialSymbols: [SymbolId, SymbolId, SymbolId],
+    textures: Record<string, Texture>,
+    colWidth: number,
+    rowHeight: number,
+    x: number,
+    y: number,
+    onColumnLanded: (colIndex: number) => void
+  ) {
+    this.colIndex = colIndex;
+    this.textures = textures;
+    this.colWidth = colWidth;
+    this.rowHeight = rowHeight;
+    this.onColumnLanded = onColumnLanded;
+
+    this.container.position.set(x, y);
+
+    // 4 vertical slots: 0..2 visible, 3 wraps smoothly at top/bottom
+    for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
+      const sym: SymbolId =
+        slotIdx < 3 ? initialSymbols[slotIdx] : pickSpinStripSymbol(null);
+      const cell = createSymbolNode(sym, textures, colWidth, rowHeight);
+      cell.position.set(colWidth * 0.5, (slotIdx + 0.5) * rowHeight);
+      this.container.addChild(cell);
+      this.cellNodes.push(cell);
+    }
+  }
+
+  public isActive(): boolean {
+    return this.phase !== 'IDLE';
+  }
+
+  public setLockedRows(rows: [boolean, boolean, boolean]): void {
+    this.lockedRows = [...rows] as [boolean, boolean, boolean];
+    this.syncRowVisibility();
+  }
+
+  public clearLockedRows(): void {
+    this.lockedRows = [false, false, false];
+    this.syncRowVisibility();
+  }
+
+  private syncRowVisibility(): void {
+    for (let r = 0; r < 3; r++) {
+      this.cellNodes[r].visible = !this.lockedRows[r];
+    }
+    this.cellNodes[3].visible = this.phase === 'SPINNING';
+  }
+
+  public startSpin(options: {
+    turbo: boolean;
+    suspense?: boolean;
+    skipAnticipation?: boolean;
+    respinTargetSymbol?: Exclude<SymbolId, 'WILD' | 'BLANK'> | null;
+  }): void {
+    this.pendingSymbols = null;
+    this.phaseElapsedMs = 0;
+    this.offsetY = 0;
+    this.overshootRemainingMs = 0;
+    this.respinTargetSymbol = options.respinTargetSymbol ?? null;
+
+    if (options.turbo) {
+      this.targetMaxSpeed = REEL_PHYSICS.maxSpeedTurbo;
+    } else if (options.suspense) {
+      this.targetMaxSpeed = REEL_PHYSICS.maxSpeedSuspense;
+    } else {
+      this.targetMaxSpeed = REEL_PHYSICS.maxSpeedNormal;
+    }
+
+    if (options.skipAnticipation) {
+      this.phase = 'SPINNING';
+      this.currentSpeed = this.targetMaxSpeed * 0.62;
+    } else {
+      this.phase = 'ANTICIPATION';
+      this.currentSpeed = 0;
+    }
+    this.syncRowVisibility();
+  }
+
+  public setSuspenseBoost(enabled: boolean, turbo: boolean): void {
+    if (turbo) {
+      this.targetMaxSpeed = REEL_PHYSICS.maxSpeedTurbo;
+    } else {
+      this.targetMaxSpeed = enabled ? REEL_PHYSICS.maxSpeedSuspense : REEL_PHYSICS.maxSpeedNormal;
+    }
+  }
+
+  public stopWithSymbols(symbols: [SymbolId, SymbolId, SymbolId]): void {
+    this.pendingSymbols = symbols;
+    this.applySymbolsImmediate(symbols);
+    this.phase = 'OVERSHOOT';
+    this.phaseElapsedMs = 0;
+    this.overshootRemainingMs = this.overshootDurationMs;
+    this.currentSpeed = 0;
+    this.offsetY = 0;
+
+    // Reset stretch back to crisp 1.0 upon landing
+    for (const node of this.cellNodes) {
+      node.scale.set(1, 1);
+    }
+    this.syncRowVisibility();
+    this.onColumnLanded(this.colIndex);
+  }
+
+  public haltImmediate(symbols?: [SymbolId, SymbolId, SymbolId]): void {
+    this.phase = 'IDLE';
+    this.phaseElapsedMs = 0;
+    this.offsetY = 0;
+    this.currentSpeed = 0;
+    this.overshootRemainingMs = 0;
+    if (symbols) {
+      this.applySymbolsImmediate(symbols);
+    }
+    for (let r = 0; r < 3; r++) {
+      this.cellNodes[r].scale.set(1, 1);
+      this.cellNodes[r].position.set(this.colWidth * 0.5, (r + 0.5) * this.rowHeight);
+    }
+    this.syncRowVisibility();
+  }
+
+  public getVisibleCellNode(row: number): Container | undefined {
+    return this.cellNodes[row];
+  }
+
+  private applySymbolsImmediate(symbols: [SymbolId, SymbolId, SymbolId]): void {
+    for (let row = 0; row < 3; row++) {
+      this.replaceNodeSymbol(this.cellNodes[row], symbols[row]);
+      this.cellNodes[row].position.set(this.colWidth * 0.5, (row + 0.5) * this.rowHeight);
+    }
+    this.replaceNodeSymbol(this.cellNodes[3], symbols[0]);
+    this.cellNodes[3].position.set(this.colWidth * 0.5, 3.5 * this.rowHeight);
+  }
+
+  private replaceNodeSymbol(cell: Container, symbolId: SymbolId): void {
+    if (cell.label === symbolId) return;
+    cell.removeChildren().forEach((child) => child.destroy());
+    const fresh = createSymbolNode(symbolId, this.textures, this.colWidth, this.rowHeight);
+    cell.label = symbolId;
+    while (fresh.children.length > 0) {
+      cell.addChild(fresh.children[0]);
+    }
+    fresh.destroy();
+  }
+
+  public update(deltaMS: number): void {
+    if (this.phase === 'IDLE') return;
+
+    const frameFactor = Math.min(2.5, deltaMS / 16.6667);
+    this.phaseElapsedMs += deltaMS;
+
+    if (this.phase === 'ANTICIPATION') {
+      const progress = Math.min(1, this.phaseElapsedMs / REEL_PHYSICS.anticipationMs);
+      // Recoil slightly upward (-10px over 75ms) before dropping downward
+      const recoilY = Math.sin(progress * Math.PI * 0.5) * REEL_PHYSICS.anticipationPx;
+      for (let row = 0; row < 3; row++) {
+        this.cellNodes[row].position.set(
+          this.colWidth * 0.5,
+          (row + 0.5) * this.rowHeight + recoilY
+        );
+      }
+      if (progress >= 1) {
+        this.phase = 'SPINNING';
+        this.phaseElapsedMs = 0;
+        this.currentSpeed = this.targetMaxSpeed * 0.45;
+        this.syncRowVisibility();
+      }
+      return;
+    }
+
+    if (this.phase === 'SPINNING') {
+      this.currentSpeed += (this.targetMaxSpeed - this.currentSpeed) * Math.min(1, 0.24 * frameFactor);
+      this.offsetY += this.currentSpeed * frameFactor;
+
+      const stretchRatio = Math.min(
+        1,
+        this.currentSpeed / Math.max(1, REEL_PHYSICS.maxSpeedTurbo)
+      );
+      const motionStretch = 1 + (REEL_PHYSICS.maxStretchY - 1) * stretchRatio;
+
+      while (this.offsetY >= this.rowHeight) {
+        this.offsetY -= this.rowHeight;
+        const prev0 = (this.cellNodes[0].label || 'ORANGE') as SymbolId;
+        const prev1 = (this.cellNodes[1].label || 'POUCH') as SymbolId;
+        const prev2 = (this.cellNodes[2].label || 'INGOT') as SymbolId;
+        const nextSym = pickSpinStripSymbol(this.respinTargetSymbol);
+
+        this.replaceNodeSymbol(this.cellNodes[0], nextSym);
+        this.replaceNodeSymbol(this.cellNodes[1], prev0);
+        this.replaceNodeSymbol(this.cellNodes[2], prev1);
+        this.replaceNodeSymbol(this.cellNodes[3], prev2);
+      }
+
+      for (let row = 0; row < 4; row++) {
+        const yPos = (row - 0.5) * this.rowHeight + this.offsetY;
+        const node = this.cellNodes[row];
+        node.position.set(this.colWidth * 0.5, yPos);
+        node.scale.set(1 / Math.sqrt(motionStretch), motionStretch);
+        if (row < 3 && this.lockedRows[row]) {
+          node.visible = false;
+        } else {
+          node.visible = true;
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'OVERSHOOT') {
+      this.overshootRemainingMs = Math.max(0, this.overshootRemainingMs - deltaMS);
+      const t = 1 - this.overshootRemainingMs / this.overshootDurationMs;
+      // Elastic overshoot bounce of 11px downward decaying cleanly back to 0
+      const bounceY = Math.sin(t * Math.PI) * (1 - t * 0.35) * REEL_PHYSICS.overshootBouncePx;
+      for (let row = 0; row < 3; row++) {
+        this.cellNodes[row].position.set(
+          this.colWidth * 0.5,
+          (row + 0.5) * this.rowHeight + bounceY
+        );
+      }
+      if (this.overshootRemainingMs <= 0) {
+        this.phase = 'IDLE';
+        for (let row = 0; row < 3; row++) {
+          this.cellNodes[row].position.set(
+            this.colWidth * 0.5,
+            (row + 0.5) * this.rowHeight
+          );
+        }
+        if (this.pendingSymbols) {
+          this.applySymbolsImmediate(this.pendingSymbols);
+        }
+        this.syncRowVisibility();
+      }
+    }
+  }
+}

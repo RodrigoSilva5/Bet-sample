@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "error-container": "#93000a", "on-secondary-fixed": "#3f0019", "tertiary-fixed-dim": "#ffba26", "on-surface": "#e2e1f0", "on-tertiary-container": "#7d5800", "inverse-surface": "#e2e1f0", "on-secondary-container": "#590026", "tertiary": "#fff4e8", "on-surface-variant": "#b9cacb", "on-primary-fixed": "#002022", "secondary-fixed-dim": "#ffb1c3", "surface-container": "#1e1f2a", "primary-fixed": "#7df4ff", "on-tertiary": "#422d00", "inverse-primary": "#006970", "on-background": "#e2e1f0", "surface-container-lowest": "#0c0d17", "primary-container": "#00f0ff", "on-primary": "#00363a", "surface": "#12131d", "secondary-container": "#ff4b89", "on-tertiary-fixed": "#271900", "inverse-on-surface": "#2f303b", "primary": "#dbfcff", "primary-fixed-dim": "#00dbe9", "surface-tint": "#00dbe9", "on-error": "#690005", "error": "#ffb4ab", "surface-container-highest": "#33343f", "secondary": "#ffb1c3", "secondary-fixed": "#ffd9e0", "background": "#12131d", "outline-variant": "#3b494b", "surface-container-low": "#1a1b25", "on-primary-container": "#006970", "surface-variant": "#33343f", "tertiary-fixed": "#ffdea9", "tertiary-container": "#ffd387", "outline": "#849495", "on-primary-fixed-variant": "#004f54", "on-tertiary-fixed-variant": "#5e4100", "surface-bright": "#383844", "on-secondary": "#66002c", "surface-dim": "#12131d", "surface-container-high": "#282934", "on-error-container": "#ffdad6", "on-secondary-fixed-variant": "#8f0041" }, borderRadius: { "DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px" }, spacing: { "space-xs": "0.25rem", "margin-mobile": "1rem", "space-sm": "0.5rem", "gutter": "1rem", "gutter-mobile": "0.75rem", "space-lg": "1.5rem", "margin": "2rem", "space-md": "1rem", "space-xl": "2.5rem" }, fontFamily: { "label-md": ["Space Grotesk"], "body-md": ["Space Grotesk"], "headline-md": ["Sora"], "headline-lg": ["Sora"], "display-xl": ["Sora"], "display-xl-mobile": ["Sora"], "label-lg": ["Space Grotesk"], "display-lg-mobile": ["Sora"], "body-sm": ["Space Grotesk"], "multiplier-counter": ["Sora"], "headline-sm": ["Sora"], "display-lg": ["Sora"], "label-sm": ["Space Grotesk"], "multiplier-counter-mobile": ["Sora"], "body-lg": ["Space Grotesk"] }, fontSize: { "label-md": ["12px", { lineHeight: "16px", letterSpacing: "0.04em", fontWeight: "600" }], "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }], "headline-md": ["22px", { lineHeight: "28px", fontWeight: "600" }], "headline-lg": ["28px", { lineHeight: "36px", letterSpacing: "-0.01em", fontWeight: "700" }], "display-xl": ["56px", { lineHeight: "64px", letterSpacing: "-0.03em", fontWeight: "800" }], "display-xl-mobile": ["38px", { lineHeight: "44px", letterSpacing: "-0.02em", fontWeight: "800" }], "label-lg": ["14px", { lineHeight: "18px", letterSpacing: "0.05em", fontWeight: "700" }], "display-lg-mobile": ["30px", { lineHeight: "36px", letterSpacing: "-0.02em", fontWeight: "700" }], "body-sm": ["12px", { lineHeight: "16px", fontWeight: "400" }], "multiplier-counter": ["64px", { lineHeight: "64px", letterSpacing: "-0.04em", fontWeight: "800" }], "headline-sm": ["18px", { lineHeight: "24px", fontWeight: "600" }], "display-lg": ["40px", { lineHeight: "48px", letterSpacing: "-0.02em", fontWeight: "700" }], "label-sm": ["10px", { lineHeight: "14px", letterSpacing: "0.08em", fontWeight: "700" }], "multiplier-counter-mobile": ["44px", { lineHeight: "44px", letterSpacing: "-0.03em", fontWeight: "800" }], "body-lg": ["16px", { lineHeight: "24px", fontWeight: "500" }] } } } };</script><style>@layer base{html,body{width:100vw;min-height:100vh;margin:0;padding:0;background-color:#0c0d17;background-image:radial-gradient(circle at 50% 0%,#1a1d36 0%,#0b0c16 100%);background-attachment:fixed;color:#e2e1f0;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="min-h-screen text-on-surface flex flex-col font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 inset-x-0 z-50 pt-safe bg-surface/70 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)]"><div class="h-16 px-gutter-mobile flex items-center justify-between gap-space-sm"><div class="flex items-center gap-space-xs"><img alt="Vortex Casino Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1VKSjyNE8d-DN0uyA3VyOEN7IN3kuia3AbuUH86hWEfwdb_FYbe3-1r7llC4fI3tKTGN9CSu4E5HTJ0_eWyX-Wob2AvhybGSMQMeaOPtgVc7dF630RAIOsj7OTaYwFr6OPs-goxolx0DRwoQNVtVf1D5gwaOmcm0cE6R7Ie6vr95gkMruaMAQo1mvaoTHypA2F19rtrahdJZ3WMGz0DfYpaI-LBLRdNE3Yfpe4pLytU1A"/><span class="sr-only">Crash Live</span></div><div class="flex items-center gap-space-xs bg-surface-container-lowest/80 backdrop-blur-md rounded-full py-1 pl-3 pr-1 shadow-[inset_0_1px_1px_0_rgba(255,255,255,0.12),inset_0_-1px_2px_0_rgba(0,0,0,0.60)]"><div class="flex flex-col"><span class="text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">Saldo</span><span class="text-label-md font-label-md text-primary font-bold tabular-nums">R$ 4.520,00</span></div><button aria-label="Depósito rápido" class="w-8 h-8 rounded-full bg-gradient-to-tr from-primary-fixed-dim to-primary-container text-on-primary flex items-center justify-center font-headline-sm text-headline-sm shadow-[0_0_16px_rgba(0,240,255,0.4)] active:scale-95 transition-transform" type="button"><span class="material-symbols-outlined text-[18px] font-bold">add</span></button></div><div class="flex items-center"><div class="relative p-0.5 rounded-full bg-gradient-to-b from-primary-container/40 to-transparent"><img alt="Profile" class="w-8 h-8 rounded-full object-cover shadow-[0_0_12px_rgba(0,240,255,0.25)]" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDOpUZbfcdUnhPxiVBmXdGfCnHUmTPxl44NGyKJItplOHap6A_P1v2dcWzFAjr_g0a2I06-9L7D6cOIYGDtwVytmgopG-y28l8lxqJov_UY-W3MANH7SbPnYfnKGaKeq0SpQqM6iTIunOTX8pXH0pbKsvU2hXzDlw74p9uCODbPLmBswldONVryERBg2B2NWAJGI4Kd3k00Do1kpfbUflhU-mLJOkOdEgltYD0aJ03y"/><span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-primary-container shadow-[0_0_6px_#00f0ff]"></span></div></div></div></header><main class="flex flex-col relative w-full pt-16 pb-28 min-h-screen bg-transparent"><div class="flex flex-col w-full px-gutter-mobile gap-space-md">
+<!-- 1. HISTÓRICO RECENTE COM CRASH EM DESTAQUE -->
+<section class="flex flex-col gap-space-xs mt-2">
+<div class="flex items-center justify-between px-1">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-container animate-ping"></span>
+<span class="text-label-sm font-label-sm uppercase tracking-wider text-on-surface-variant">Histórico de Explosões</span>
+</div>
+<button class="text-label-sm font-label-sm text-primary-fixed-dim hover:text-primary transition-colors flex items-center gap-0.5" type="button">
+<span>Histórico Completo</span>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+</button>
+</div>
+<!-- Multiplier ribbon -->
+<div class="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
+<!-- Crash Atual (Pulsante e Alerta) -->
+<div class="relative shrink-0 flex items-center gap-1 px-3 py-1 rounded-full bg-secondary-container text-on-secondary shadow-[0_0_20px_rgba(255,75,137,0.6)] animate-pulse">
+<span class="text-label-sm font-label-sm leading-none">💥</span>
+<span class="text-label-md font-label-md font-bold tracking-tight">1.84x</span>
+<span class="text-[9px] uppercase tracking-widest font-extrabold ml-0.5 bg-on-secondary/20 px-1 py-0.5 rounded-full">CRASH</span>
+</div>
+<!-- Rodadas Anteriores em Escala de Sucesso -->
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-high/90 text-tertiary-fixed shadow-[inset_0_1px_1px_rgba(255,255,255,0.08)]">
+<span class="text-label-md font-label-md font-semibold">24.60x</span>
+</div>
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<span class="text-label-md font-label-md font-medium">1.25x</span>
+</div>
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-high text-primary-container shadow-[inset_0_1px_1px_rgba(0,240,255,0.15)]">
+<span class="text-label-md font-label-md font-semibold">2.14x</span>
+</div>
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant/70">
+<span class="text-label-md font-label-md font-medium">1.12x</span>
+</div>
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-high text-primary-fixed-dim">
+<span class="text-label-md font-label-md font-semibold">4.89x</span>
+</div>
+<div class="shrink-0 flex items-center px-2.5 py-1 rounded-full bg-surface-container-high text-tertiary-fixed">
+<span class="text-label-md font-label-md font-bold">11.30x</span>
+</div>
+</div>
+</section>
+<!-- 2. ARENA GRÁFICA DE CRASH (BÉZIER INTERROMPIDA & IMPACTO TÁTIL) -->
+<section class="relative w-full rounded-[28px] overflow-hidden bg-surface-container-lowest shadow-[0_20px_45px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.12),inset_0_-2px_4px_rgba(0,0,0,0.85)] p-4 flex flex-col justify-between" style="min-height: 290px;">
+<!-- Efeitos Atmosféricos e Radiais de Explosão Cósmica -->
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container-lowest via-surface-container-lowest/80 to-transparent pointer-events-none z-10"></div>
+<div class="absolute -top-12 -right-12 w-64 h-64 rounded-full bg-secondary-container/20 blur-3xl pointer-events-none animate-pulse"></div>
+<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-secondary-container/10 blur-3xl pointer-events-none"></div>
+<!-- HUD Superior do Gráfico -->
+<div class="relative z-20 flex items-center justify-between w-full">
+<!-- Status Badge de Impacto -->
+<div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/20 backdrop-blur-md shadow-[0_0_15px_rgba(255,75,137,0.3)]">
+<span class="material-symbols-outlined text-[16px] text-secondary-container animate-spin" style="animation-duration: 3s;">crisis_alert</span>
+<span class="text-label-sm font-label-sm uppercase tracking-wider text-secondary font-bold">Explosão @ Voo Encerrado</span>
+</div>
+<!-- Live Indicador de Rede / Latência -->
+<div class="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container-high/60 backdrop-blur-md">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">24ms</span>
+</div>
+</div>
+<!-- Canvas SVG da Curva Interrompida & Fragmentação Cósmica -->
+<div class="absolute inset-0 z-0 flex items-end">
+<svg class="w-full h-full overflow-visible" preserveaspectratio="none" viewbox="0 0 400 240">
+<defs>
+<!-- Gradiente da Curva Interrompida -->
+<lineargradient id="crashedCurveGrad" x1="0" x2="1" y1="1" y2="0">
+<stop offset="0%" stop-color="#00f0ff" stop-opacity="0.2"></stop>
+<stop offset="55%" stop-color="#00f0ff" stop-opacity="0.8"></stop>
+<stop offset="85%" stop-color="#ff4b89" stop-opacity="0.9"></stop>
+<stop offset="100%" stop-color="#ff4b89" stop-opacity="1"></stop>
+</lineargradient>
+<!-- Preenchimento de Fumaça Holográfica -->
+<lineargradient id="crashAreaFill" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="#ff4b89" stop-opacity="0.28"></stop>
+<stop offset="50%" stop-color="#3f0019" stop-opacity="0.15"></stop>
+<stop offset="100%" stop-color="#0c0d17" stop-opacity="0"></stop>
+</lineargradient>
+<filter height="160%" id="explosionGlow" width="160%" x="-30%" y="-30%">
+<fegaussianblur result="blur" stddeviation="4"></fegaussianblur>
+<femerge>
+<femergenode in="blur"></femergenode>
+<femergenode in="SourceGraphic"></femergenode>
+</femerge>
+</filter>
+</defs>
+<!-- Grade de Coordenadas de Altitude -->
+<line stroke="rgba(255,255,255,0.05)" stroke-dasharray="4,4" x1="20" x2="380" y1="190" y2="190"></line>
+<line stroke="rgba(255,255,255,0.05)" stroke-dasharray="4,4" x1="20" x2="380" y1="130" y2="130"></line>
+<line stroke="rgba(255,255,255,0.05)" stroke-dasharray="4,4" x1="20" x2="380" y1="70" y2="70"></line>
+<!-- Área Preenchida Cortada -->
+<path d="M 20 220 Q 140 215, 230 150 T 290 85 L 290 220 Z" fill="url(#crashAreaFill)"></path>
+<!-- Linha Bézier Interrompida -->
+<path d="M 20 220 Q 140 215, 230 150 T 290 85" fill="none" filter="url(#explosionGlow)" stroke="url(#crashedCurveGrad)" stroke-linecap="round" stroke-width="4.5"></path>
+<!-- Efeito de Ruptura / Trilha Desconectada -->
+<path d="M 293 82 L 305 75" fill="none" opacity="0.6" stroke="#ff4b89" stroke-dasharray="2,3" stroke-width="2.5"></path>
+<path d="M 295 88 L 312 96" fill="none" opacity="0.4" stroke="#ff4b89" stroke-dasharray="3,3" stroke-width="2"></path>
+<!-- Ponto do Impacto com Partículas Radiantes -->
+<circle class="animate-ping" cx="290" cy="85" fill="#ff4b89" opacity="0.4" r="9"></circle>
+<circle cx="290" cy="85" fill="#ffd9e0" r="5"></circle>
+<!-- Estilhaços Cósmicos e Faíscas -->
+<circle cx="276" cy="72" fill="#ffd387" opacity="0.85" r="2"></circle>
+<circle cx="304" cy="74" fill="#00f0ff" opacity="0.75" r="1.5"></circle>
+<circle cx="310" cy="98" fill="#ff4b89" opacity="0.9" r="2.5"></circle>
+<circle cx="282" cy="100" fill="#ffd9e0" opacity="0.8" r="1.8"></circle>
+<circle cx="320" cy="80" fill="#ffd387" opacity="0.7" r="1.2"></circle>
+</svg>
+</div>
+<!-- Centro: Multiplicador Congelado em Neon Rubro -->
+<div class="relative z-20 flex flex-col items-center justify-center my-auto text-center transform transition-transform">
+<span class="text-label-sm font-label-sm uppercase font-bold tracking-widest text-secondary-fixed-dim/90 mb-0.5 drop-shadow-[0_0_8px_rgba(255,75,137,0.5)]">
+        FLEW AWAY AT
+      </span>
+<h1 class="text-multiplier-counter-mobile font-multiplier-counter-mobile text-secondary-container font-black tracking-tighter drop-shadow-[0_0_32px_rgba(255,75,137,0.9)] select-none animate-pulse">
+        1.84x
+      </h1>
+<!-- Feedback de Desfecho da Aposta do Usuário -->
+<div class="mt-1 flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container/80 backdrop-blur-md shadow-[0_4px_12px_rgba(147,0,10,0.5)]">
+<span class="material-symbols-outlined text-[16px] text-error">cancel</span>
+<span class="text-label-sm font-label-sm font-bold text-on-error-container">Você não ejetou: -R$ 10,00</span>
+</div>
+</div>
+<!-- Base do Gráfico: Contagem Regressiva para Reabertura -->
+<div class="relative z-20 w-full flex flex-col gap-1.5 pt-2">
+<div class="flex items-center justify-between text-label-sm font-label-sm">
+<span class="text-on-surface-variant font-medium flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-primary-container">hourglass_top</span>
+          Preparando próximo lançamento
+        </span>
+<span class="font-bold text-primary font-label-md" id="countdown-val">3.4s</span>
+</div>
+<!-- Barra de Progresso Fluida -->
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.7)]">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim via-primary-container to-tertiary-fixed transition-all duration-300 ease-linear rounded-full shadow-[0_0_8px_rgba(0,240,255,0.7)]" id="countdown-bar" style="width: 68%;"></div>
+</div>
+</div>
+</section>
+<!-- 3. CONSOLE DE APOSTAS TÁTIL (MODO PREPARAÇÃO / PRÓXIMA RODADA) -->
+<section class="flex flex-col gap-space-sm rounded-[28px] bg-surface-container-low/90 backdrop-blur-2xl p-4 shadow-[0_16px_36px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.12),inset_0_-1px_2px_rgba(0,0,0,0.7)]">
+<!-- Tab Seletora de Cockpit: Painel A e Painel B -->
+<div class="flex items-center p-1 rounded-full bg-surface-container-lowest/80 shadow-[inset_0_2px_4px_rgba(0,0,0,0.7)]">
+<button class="flex-1 py-1.5 rounded-full bg-surface-container-high text-primary font-label-md text-label-md text-center shadow-[0_4px_12px_rgba(0,0,0,0.4),inset_0_1px_1px_rgba(255,255,255,0.15)] transition-transform active:scale-95" type="button">
+        Aposta A
+      </button>
+<button class="flex-1 py-1.5 rounded-full text-on-surface-variant hover:text-on-surface font-label-md text-label-md text-center transition-transform active:scale-95 flex items-center justify-center gap-1" type="button">
+<span>Aposta B</span>
+<span class="text-[9px] uppercase px-1.5 py-0.2 rounded-full bg-primary-container/20 text-primary-container font-bold">+</span>
+</button>
+</div>
+<!-- Stepper de Ajuste do Valor com Entalhe Tátil -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-label-sm font-label-sm text-on-surface-variant px-1">
+<span class="uppercase tracking-wider">Valor do Lance</span>
+<span class="text-primary-fixed-dim">Mín: R$ 1,00 · Máx: R$ 500,00</span>
+</div>
+<div class="flex items-center justify-between p-1.5 rounded-2xl bg-surface-container-lowest shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)]">
+<button class="w-11 h-11 rounded-xl bg-surface-container-high/80 text-on-surface hover:text-primary flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.1)] active:scale-90 transition-transform" id="btn-minus" type="button">
+<span class="material-symbols-outlined text-[20px]">remove</span>
+</button>
+<div class="flex items-baseline gap-1">
+<span class="text-body-sm font-body-sm font-medium text-on-surface-variant">R$</span>
+<span class="text-headline-md font-headline-md font-bold text-primary tabular-nums" id="bet-amount">10,00</span>
+</div>
+<button class="w-11 h-11 rounded-xl bg-surface-container-high/80 text-on-surface hover:text-primary flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.1)] active:scale-90 transition-transform" id="btn-plus" type="button">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+<!-- Quick Multiplier Chips Táteis -->
+<div class="grid grid-cols-5 gap-1.5 pt-1">
+<button class="quick-chip py-1.5 rounded-xl bg-surface-container-high/50 hover:bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-bold text-center active:scale-95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]" data-mod="half" type="button">
+          ½
+        </button>
+<button class="quick-chip py-1.5 rounded-xl bg-surface-container-high/50 hover:bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-bold text-center active:scale-95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]" data-mod="double" type="button">
+          2X
+        </button>
+<button class="quick-chip py-1.5 rounded-xl bg-surface-container-high/50 hover:bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-bold text-center active:scale-95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]" data-add="5" type="button">
+          +5
+        </button>
+<button class="quick-chip py-1.5 rounded-xl bg-surface-container-high/50 hover:bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-bold text-center active:scale-95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]" data-add="10" type="button">
+          +10
+        </button>
+<button class="quick-chip py-1.5 rounded-xl bg-surface-container-high/50 hover:bg-surface-container-high text-primary font-label-sm text-label-sm font-bold text-center active:scale-95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]" data-mod="max" type="button">
+          MAX
+        </button>
+</div>
+</div>
+<!-- Toggle e Input de Auto-Retirada -->
+<div class="flex items-center justify-between p-3 rounded-2xl bg-surface-container-lowest/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.6)]">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-tertiary-container">speed</span>
+<span class="text-body-sm font-body-sm font-medium text-on-surface">Auto-Retirada</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="flex items-center px-3 py-1 rounded-xl bg-surface-container-high text-tertiary font-label-md text-label-md font-bold shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]">
+<span>2.00</span><span class="text-on-surface-variant text-[11px] ml-0.5">x</span>
+</div>
+<!-- Switch Ativo com Design Glow -->
+<button class="w-11 h-6 rounded-full bg-primary-container p-0.5 flex items-center justify-end shadow-[0_0_10px_rgba(0,240,255,0.5)] transition-all" id="toggle-auto" type="button">
+<span class="w-5 h-5 rounded-full bg-on-primary shadow-md block"></span>
+</button>
+</div>
+</div>
+<!-- BOTÃO DE AÇÃO PRINCIPAL: RECONFIGURADO PARA PRÓXIMA RODADA (Com Efeito Líquido e Glow) -->
+<button class="w-full h-14 mt-1 rounded-full bg-gradient-to-r from-primary-fixed-dim via-primary-container to-primary text-on-primary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-[0_0_28px_rgba(0,240,255,0.45),inset_0_1px_2px_rgba(255,255,255,0.7)] active:scale-95 transition-all" id="main-bet-cta" type="button">
+<span class="material-symbols-outlined text-[24px]">rocket_launch</span>
+<span>PREPARAR RODADA (R$ 10,00)</span>
+</button>
+</section>
+<!-- 4. MÓDULO DE TELEMETRIA PÓS-CRASH & PROVABLY FAIR -->
+<section class="flex flex-col gap-space-xs rounded-[24px] bg-surface-container-low/70 backdrop-blur-xl p-4 shadow-[0_12px_28px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.08)]">
+<div class="flex items-center justify-between pb-2">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-tertiary-container">verified</span>
+<span class="text-label-sm font-label-sm uppercase tracking-wider text-on-surface font-bold">Telemetria &amp; Provably Fair</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant">#982.411</span>
+</div>
+<!-- Indicadores de Telemetria do Voo -->
+<div class="grid grid-cols-3 gap-2 py-1">
+<div class="flex flex-col p-2.5 rounded-2xl bg-surface-container-lowest/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<span class="text-label-sm font-label-sm text-on-surface-variant">Multiplicador</span>
+<span class="text-label-lg font-label-lg text-secondary-container font-bold">1.84x</span>
+</div>
+<div class="flex flex-col p-2.5 rounded-2xl bg-surface-container-lowest/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<span class="text-label-sm font-label-sm text-on-surface-variant">Tempo Voo</span>
+<span class="text-label-lg font-label-lg text-on-surface font-bold">2.41s</span>
+</div>
+<div class="flex flex-col p-2.5 rounded-2xl bg-surface-container-lowest/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<span class="text-label-sm font-label-sm text-on-surface-variant">Payout Total</span>
+<span class="text-label-lg font-label-lg text-primary font-bold">R$ 14.820</span>
+</div>
+</div>
+<!-- Chave SHA-256 Imutável com Botão de Checagem -->
+<div class="flex items-center justify-between gap-2 p-2 mt-1 rounded-xl bg-surface-container-lowest/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.6)]">
+<div class="flex items-center gap-1.5 overflow-hidden">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0">tag</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant truncate font-mono">e7bf83a484c01...d8a2bc4</span>
+</div>
+<button class="shrink-0 px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright text-primary-container font-label-sm text-label-sm font-bold flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[13px]">verified_user</span>
+<span>Verificar</span>
+</button>
+</div>
+</section>
+<!-- 5. FEED DE APOSTADORES DA RODADA ENCERRADA (QUEM EJETOU VS QUEM CRASHOU) -->
+<section class="flex flex-col gap-space-xs rounded-[24px] bg-surface-container-low/70 backdrop-blur-xl p-4 shadow-[0_12px_28px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.08)]">
+<div class="flex items-center justify-between pb-1">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary-container">groups</span>
+<span class="text-label-sm font-label-sm uppercase tracking-wider text-on-surface font-bold">Apostadores da Rodada</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant">248 jogadores</span>
+</div>
+<div class="flex flex-col gap-1.5 mt-1">
+<!-- Linha 1: Ejetou com Sucesso (Lucro Alto) -->
+<div class="flex items-center justify-between p-2.5 rounded-2xl bg-surface-container-lowest/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<div class="flex items-center gap-2">
+<div class="relative w-8 h-8 rounded-full overflow-hidden bg-surface-container-high">
+<img class="w-full h-full object-cover" data-alt="Cyberpunk gamer avatar with neon headphones in dark electric atmosphere with vibrant cyan accents" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDJT_lkNjvmRt8rdqrBIfHnEzOshne2wsneAXdBczOmeKr5kD7hCberqrCDUpggm5Re-rlloGlP277L6UXiNbfdSgyN_aU3l3railkba7Io7K_7fLdwb0bsmRF-aZhoL_kVZKCgTDCOAiBNMCC-TF7iVUQVAsAVQKP11A6FqW2ScauRa98N9LLb40L9qNAmyQLpHNSKgohi_Xr-6XKMAWTYWlZ2YgsSemYenaVcSgya"/>
+</div>
+<div class="flex flex-col">
+<span class="text-label-md font-label-md font-bold text-on-surface">cyber_felipe</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">R$ 150,00</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded-full bg-primary-container/15 text-primary-container font-label-sm text-label-sm font-bold">1.75x</span>
+<span class="text-label-md font-label-md font-bold text-primary">+R$ 262,50</span>
+</div>
+</div>
+<!-- Linha 2: Ejetou no Limite -->
+<div class="flex items-center justify-between p-2.5 rounded-2xl bg-surface-container-lowest/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<div class="flex items-center gap-2">
+<div class="relative w-8 h-8 rounded-full overflow-hidden bg-surface-container-high">
+<img class="w-full h-full object-cover" data-alt="Futuristic esports player profile with holographic visor and soft purple lighting against obsidian background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA3ZZp3S4g7ou1uTSnRiWw25JLXW-KDZ8EBxTMH9Mt9v-AHm6myReVjIzWCP25GslmhtcjxXJcmqfBuQLOQ4uSdgho1QOjFDp8k9okOmdR-3nLt5WwsjylC3_rWnmAKUSaQnc2vGDuS1YswYAiplyqokw27hddm6AKUMNJealuP7YAUrjARZpxjbXxRfXvsCZytc2Vjh2c0NW4hviaxrkL4zKYvB23h64zyNuxkXa5o"/>
+</div>
+<div class="flex flex-col">
+<span class="text-label-md font-label-md font-bold text-on-surface">lucas_neon</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">R$ 50,00</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded-full bg-primary-container/15 text-primary-container font-label-sm text-label-sm font-bold">1.82x</span>
+<span class="text-label-md font-label-md font-bold text-primary">+R$ 91,00</span>
+</div>
+</div>
+<!-- Linha 3: Crashed (Não Ejetou) -->
+<div class="flex items-center justify-between p-2.5 rounded-2xl bg-surface-container-lowest/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.04)]">
+<div class="flex items-center gap-2">
+<div class="relative w-8 h-8 rounded-full overflow-hidden bg-surface-container-high">
+<img class="w-full h-full object-cover" data-alt="Digital female avatar portrait with crimson red neon hair highlights in a dark futuristic sci-fi setting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDhFF2dEehGYpz8Rh6YtpdmR313bgd6ZA5ni8D4wW5I24avat9KfGXh1b9ImlHtzT2UBo2_CQ2gsZt-5cZoayC7QIUHYSlG7AF-nOmiaxSsLJYrQBanUgoczzve4po0FBhOL0EzbPjfiyG3pbwIlEL_vrFSnFZnnevcQR6b4MR_Ls8FeHTuHMw3E2nt2OzmiV0c3MBwwUhJH2qOCaJc34cEWKqP0eoLe6EnfIKnD18X"/>
+</div>
+<div class="flex flex-col">
+<span class="text-label-md font-label-md font-bold text-on-surface-variant">mari_vortex</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">R$ 100,00</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-container/20 text-secondary-container font-label-sm text-label-sm font-bold">💥 CRASHED</span>
+<span class="text-label-md font-label-md font-bold text-error/80">-R$ 100,00</span>
+</div>
+</div>
+<!-- Linha 4: Crashed (Usuário Atual) -->
+<div class="flex items-center justify-between p-2.5 rounded-2xl bg-secondary-container/10 shadow-[0_0_15px_rgba(255,75,137,0.15)]">
+<div class="flex items-center gap-2">
+<div class="relative w-8 h-8 rounded-full overflow-hidden bg-secondary-container/30">
+<img class="w-full h-full object-cover" data-alt="Player profile silhouette with glowing amber and cyan rim lighting in dark casino atmosphere" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA5mHDjgNTVJaE_JWmrQnAiraDkSqNgkLygWiIzUGhHk080-bkfbpXvtaDKjlRJgjkRIHz4KAbSfxD13DCMBu0cutNbAFgrmb6hMVc7NqkT2oRPk0b-LGOm_LI8JQxaKEhJ37V7mZltiWpqQO0uNN28bXZD-4UD88x7KeRpWmJfBqOmEGcHCSZp4YhcVAn39Iaf2NQ0mqsOskGWidyeuLO6_jqZThVteqc7bxtddEQB"/>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1">
+<span class="text-label-md font-label-md font-bold text-secondary">Você</span>
+<span class="text-[9px] uppercase px-1 rounded bg-secondary-container text-on-secondary font-bold">Eu</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant">R$ 10,00</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded-full bg-secondary-container/20 text-secondary-container font-label-sm text-label-sm font-bold">💥 PERDEU</span>
+<span class="text-label-md font-label-md font-bold text-secondary-container">-R$ 10,00</span>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- Micro-Interações Táteis e Temporizador Dinâmico -->
+<script>
+  (function() {
+    let betValue = 10;
+    const betDisplay = document.getElementById('bet-amount');
+    const ctaBtn = document.getElementById('main-bet-cta');
+    const btnPlus = document.getElementById('btn-plus');
+    const btnMinus = document.getElementById('btn-minus');
+    const quickChips = document.querySelectorAll('.quick-chip');
+    const toggleAuto = document.getElementById('toggle-auto');
+    const countdownVal = document.getElementById('countdown-val');
+    const countdownBar = document.getElementById('countdown-bar');
+
+    function updateBet(val) {
+      betValue = Math.max(1, Math.min(500, Math.round(val)));
+      if (betDisplay) {
+        betDisplay.textContent = betValue.toFixed(2).replace('.', ',');
+      }
+      if (ctaBtn) {
+        ctaBtn.innerHTML = `
+          <span class="material-symbols-outlined text-[24px]">rocket_launch</span>
+          <span>PREPARAR RODADA (R$ ${betValue.toFixed(2).replace('.', ',')})</span>
+        `;
+      }
+    }
+
+    if (btnPlus) {
+      btnPlus.addEventListener('click', () => updateBet(betValue + 5));
+    }
+
+    if (btnMinus) {
+      btnMinus.addEventListener('click', () => updateBet(betValue - 5));
+    }
+
+    quickChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        if (chip.dataset.add) {
+          updateBet(betValue + parseFloat(chip.dataset.add));
+        } else if (chip.dataset.mod === 'half') {
+          updateBet(betValue / 2);
+        } else if (chip.dataset.mod === 'double') {
+          updateBet(betValue * 2);
+        } else if (chip.dataset.mod === 'max') {
+          updateBet(500);
+        }
+      });
+    });
+
+    let autoActive = true;
+    if (toggleAuto) {
+      toggleAuto.addEventListener('click', () => {
+        autoActive = !autoActive;
+        if (autoActive) {
+          toggleAuto.className = "w-11 h-6 rounded-full bg-primary-container p-0.5 flex items-center justify-end shadow-[0_0_10px_rgba(0,240,255,0.5)] transition-all";
+        } else {
+          toggleAuto.className = "w-11 h-6 rounded-full bg-surface-container-highest p-0.5 flex items-center justify-start transition-all";
+        }
+      });
+    }
+
+    // Temporizador pós-crash decrescente
+    let remainingTime = 3.4;
+    const totalTime = 5.0;
+    const interval = setInterval(() => {
+      remainingTime -= 0.1;
+      if (remainingTime <= 0) {
+        remainingTime = 5.0;
+      }
+      if (countdownVal) {
+        countdownVal.textContent = remainingTime.toFixed(1) + 's';
+      }
+      if (countdownBar) {
+        const pct = (remainingTime / totalTime) * 100;
+        countdownBar.style.width = pct + '%';
+      }
+    }, 100);
+  })();
+</script></main><nav class="fixed bottom-4 inset-x-4 z-50 pb-safe" data-active-classes="text-primary-container shadow-[0_0_20px_rgba(0,240,255,0.45)] bg-surface-container-high/60"><div class="mx-auto max-w-md h-16 rounded-[28px] bg-surface-container-lowest/80 backdrop-blur-2xl px-2 flex items-center justify-between shadow-[0_16px_36px_rgba(0,0,0,0.7),inset_0_1px_1px_0_rgba(255,255,255,0.15),inset_0_-1px_2px_0_rgba(0,0,0,0.6)]"><a class="flex-1 flex flex-col items-center justify-center h-12 rounded-full text-on-surface-variant transition-all duration-200 active:scale-95 gap-0.5" data-path="home" href="#"><span class="material-symbols-outlined text-[22px]">explore</span><span class="text-label-sm font-label-sm">Explorar</span></a><a class="flex-1 flex flex-col items-center justify-center h-12 rounded-full text-on-surface-variant transition-all duration-200 active:scale-95 gap-0.5" data-path="slots" href="#"><span class="material-symbols-outlined text-[22px]">casino</span><span class="text-label-sm font-label-sm">Slots</span></a><a class="flex-1 flex flex-col items-center justify-center h-12 rounded-full text-on-surface-variant transition-all duration-200 active:scale-95 gap-0.5" data-path="crash-live" href="#"><span class="material-symbols-outlined text-[22px]">rocket_launch</span><span class="text-label-sm font-label-sm">Crash</span></a><a class="flex-1 flex flex-col items-center justify-center h-12 rounded-full text-on-surface-variant transition-all duration-200 active:scale-95 gap-0.5" data-path="cassino-ao-vivo" href="#"><span class="material-symbols-outlined text-[22px]">videocam</span><span class="text-label-sm font-label-sm">Ao Vivo</span></a><a class="flex-1 flex flex-col items-center justify-center h-12 rounded-full text-on-surface-variant transition-all duration-200 active:scale-95 gap-0.5" data-path="carteira-perfil" href="#"><span class="material-symbols-outlined text-[22px]">account_balance_wallet</span><span class="text-label-sm font-label-sm">Carteira</span></a></div></nav></body></html>

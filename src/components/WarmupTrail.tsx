@@ -1,0 +1,155 @@
+import React from 'react';
+import { PlayerState } from '../types/casino';
+import { formatBRL } from '../utils/provablyFair';
+import {
+  getDistinctDaysPlayed,
+  getMissionProgress,
+  normalizeStreakForToday,
+  REQUIRED_DAYS_FOR_WITHDRAWAL,
+  WARMUP_7_DAYS,
+} from '../services/warmupService';
+import { sound } from '../utils/audio';
+
+interface WarmupTrailProps {
+  player: PlayerState;
+  isAuthenticated: boolean;
+  onClaimDay: () => void;
+  onOpenDeposit: () => void;
+  onOpenAuth: () => void;
+  compact?: boolean;
+}
+
+export const WarmupTrail: React.FC<WarmupTrailProps> = ({
+  player,
+  isAuthenticated,
+  onClaimDay,
+  onOpenDeposit,
+  onOpenAuth,
+  compact = false,
+}) => {
+  const streak = normalizeStreakForToday(player.warmupStreak);
+  const { mission, currentValue, pct, isGoalMet, isClaimedToday } = getMissionProgress(streak);
+  const distinctDaysPlayed = getDistinctDaysPlayed(streak);
+
+  const progressLabel =
+    mission.metric === 'rounds'
+      ? `${Math.min(currentValue, mission.targetValue)}/${mission.targetValue} rodadas`
+      : `${formatBRL(Math.min(currentValue, mission.targetValue))} / ${formatBRL(mission.targetValue)}`;
+
+  return (
+    <section className="w-full rounded-2xl bg-surface-container-low border border-outline-variant p-4 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-secondary-container/15 border border-secondary-container/40 text-secondary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]">local_fire_department</span>
+          </div>
+          <div className="flex flex-col">
+            <h3 className="font-sora text-[15px] font-bold text-on-surface leading-tight">
+              Trilha de 7 Dias · {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias jogados
+            </h3>
+            <span className="font-space text-[12px] text-on-surface-variant">
+              {player.firstDepositClaimed
+                ? `Acelerador ativo: -${streak.rolloverDiscountPct}% no rollover · Dia ${mission.day} de 7`
+                : 'Jogue em 7 dias distintos + 100% do rollover para liberar o saque do bônus'}
+            </span>
+          </div>
+        </div>
+
+        <span className="font-space text-[12px] font-bold text-secondary tabular-nums whitespace-nowrap">
+          +{formatBRL(mission.bonusRewardCents)} · -{mission.rolloverBoostPct}% Rollover
+        </span>
+      </div>
+
+      {/* 7-Day Horizontal Stepper */}
+      <div className="grid grid-cols-7 gap-1.5">
+        {WARMUP_7_DAYS.map((item) => {
+          const isClaimed = streak.claimedDays.includes(item.day);
+          const isCurrent = item.day === streak.currentDay;
+
+          return (
+            <div
+              key={item.day}
+              className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center text-center border transition-colors ${
+                isClaimed
+                  ? 'bg-secondary-container/20 border-secondary-container text-secondary'
+                  : isCurrent
+                  ? 'bg-primary-container/15 border-primary-container text-on-surface'
+                  : 'bg-surface-container-lowest border-outline-variant/60 text-outline'
+              }`}
+            >
+              <span className="font-space text-[10px] font-bold whitespace-nowrap">
+                Dia {item.day}
+              </span>
+              <span className="material-symbols-outlined text-[16px] mt-0.5">
+                {isClaimed ? 'check_circle' : isCurrent ? 'bolt' : 'lock'}
+              </span>
+              <span className="font-space text-[9px] font-semibold tabular-nums mt-0.5 whitespace-nowrap">
+                -{item.rolloverBoostPct}%
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Current Day Mission Bar & Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-outline-variant/50">
+        <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2 text-[12px] font-space">
+            <span className="font-semibold text-on-surface truncate">
+              Missão: {mission.description}
+            </span>
+            <span className="font-bold text-secondary tabular-nums shrink-0">{progressLabel}</span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isClaimedToday ? (
+            !player.firstDepositClaimed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  if (!isAuthenticated) {
+                    onOpenAuth();
+                  } else {
+                    onOpenDeposit();
+                  }
+                }}
+                className="h-11 px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition-transform cursor-pointer"
+              >
+                {isAuthenticated ? 'Depositar p/ Acelerar' : 'Salvar & Depositar'}
+              </button>
+            ) : (
+              <span className="h-11 px-4 rounded-xl bg-surface-container-high text-secondary font-space text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <span className="material-symbols-outlined text-[16px]">verified</span>
+                Dia {mission.day} Resgatado
+              </span>
+            )
+          ) : (
+            <button
+              type="button"
+              disabled={!isGoalMet}
+              onClick={() => {
+                sound.playClick();
+                onClaimDay();
+              }}
+              className={`h-11 px-4 rounded-xl font-space text-[12px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                isGoalMet
+                  ? 'bg-secondary-container hover:bg-secondary text-on-secondary cursor-pointer active:scale-95 shadow-[0_8px_20px_rgba(245,158,11,0.3)]'
+                  : 'bg-surface-container-high text-outline cursor-not-allowed'
+              }`}
+            >
+              {isGoalMet ? `Resgatar Dia ${mission.day}` : compact ? 'Em Progresso' : 'Jogue para Desbloquear'}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};
