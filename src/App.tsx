@@ -24,6 +24,7 @@ import {
   logoutAccount,
   saveGuestTrialState,
   saveUserPlayerAndTransactions,
+  updateAccountPayerDetails,
 } from './services/authStorage';
 import {
   claimCurrentMissionDay,
@@ -539,7 +540,7 @@ export default function App() {
       {/* Main Content Area */}
       <main
         className={`flex flex-col relative w-full pt-14 ${
-          isSlotView ? 'h-dvh pb-14 md:pb-3 overflow-hidden' : 'min-h-screen'
+          isSlotView ? 'h-dvh pb-14 md:pb-0 overflow-hidden bg-[#140204]' : 'min-h-screen'
         }`}
       >
         <div
@@ -547,26 +548,32 @@ export default function App() {
             isWideView
               ? 'max-w-6xl px-4'
               : isSlotView
-                ? 'max-w-4xl px-2 sm:px-4 flex-1 min-h-0'
+                ? 'w-full flex-1 min-h-0'
                 : 'max-w-md'
           } mx-auto w-full flex flex-col`}
         >
           {/* Back button banner if in a specific game */}
           {activeGame && (
-            <div className="flex items-center justify-between px-4 pt-2 pb-1">
+            <div
+              className={`flex items-center justify-between shrink-0 ${
+                isSlotView
+                  ? 'px-3 sm:px-6 h-9 bg-[#1b0306]/95 border-b border-amber-500/20'
+                  : 'px-4 pt-2 pb-1'
+              }`}
+            >
               <button
                 onClick={() => {
                   sound.playClick();
                   setActiveGame(null);
                   setActiveTab('home');
                 }}
-                className="flex items-center gap-1 text-[12px] font-space text-on-surface-variant hover:text-secondary transition-colors cursor-pointer"
+                className="flex items-center gap-1 text-[12px] font-space text-on-surface-variant hover:text-secondary transition-colors cursor-pointer py-1"
                 type="button"
               >
                 <span className="material-symbols-outlined text-[18px]">arrow_back</span>
                 <span>Voltar ao Lobby</span>
               </button>
-              <span className="text-[11px] font-space font-bold text-secondary">
+              <span className="text-[11px] font-space font-bold text-secondary tracking-wide">
                 {activeGame === 'slot' || activeGame === 'fortune-tiger'
                   ? 'FORTUNE TIGER'
                   : activeGame.toUpperCase()}
@@ -794,6 +801,24 @@ export default function App() {
         onClose={() => setDepositModalOpen(false)}
         player={player}
         cpfDigits={currentAccount?.cpfDigits}
+        playerEmail={currentAccount?.email || player.email}
+        phoneDigits={currentAccount?.phoneDigits || player.phoneDigits}
+        onUpdatePayerDetails={(details) => {
+          if (currentAccount) {
+            const updatedAcc = updateAccountPayerDetails(currentAccount.id, details);
+            if (updatedAcc) {
+              setCurrentAccount(updatedAcc);
+              setPlayer(updatedAcc.playerState);
+              return;
+            }
+          }
+          setPlayer((prev) => ({
+            ...prev,
+            name: details.name,
+            email: details.email,
+            phoneDigits: details.phoneDigits,
+          }));
+        }}
         onConfirmDeposit={handleDepositConfirm}
         onCopyPixToast={(copiedOk) =>
           showToast(

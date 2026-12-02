@@ -133,6 +133,32 @@ export function maskCPF(cpfDigits: string): string {
   return `${digits.slice(0, 3)}.***.***-${digits.slice(9, 11)}`;
 }
 
+export function normalizePhoneDigits(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    return digits.slice(2);
+  }
+  return digits.slice(0, 11);
+}
+
+export function formatPhoneInput(value: string): string {
+  const digits = normalizePhoneDigits(value);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
+}
+
+export function isValidPhone(phoneInput: string): boolean {
+  const digits = normalizePhoneDigits(phoneInput);
+  if (digits.length !== 10 && digits.length !== 11) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  return Number(digits.slice(0, 2)) >= 11;
+}
+
 export function isValidCPF(cpfInput: string): boolean {
   const cpf = cpfInput.replace(/\D/g, '');
   if (cpf.length !== 11) return false;
@@ -226,15 +252,17 @@ export function registerAccount(params: {
   name: string;
   email: string;
   cpf: string;
+  phone?: string;
   password: string;
   guestSeed?: {
     playerState: PlayerState;
     transactions: LedgerTransaction[];
   };
 }): { ok: true; account: UserAccount } | { ok: false; error: string } {
-  const cleanName = params.name.trim();
+  const cleanName = params.name.trim().replace(/\s+/g, ' ');
   const cleanEmail = params.email.trim().toLowerCase();
   const cpfDigits = params.cpf.replace(/\D/g, '');
+  const phoneDigits = params.phone ? normalizePhoneDigits(params.phone) : '';
 
   if (cleanName.length < 3) {
     return { ok: false, error: 'Informe seu nome completo (mínimo 3 caracteres).' };
@@ -244,6 +272,9 @@ export function registerAccount(params: {
   }
   if (!isValidCPF(cpfDigits)) {
     return { ok: false, error: 'CPF inválido. Verifique os 11 dígitos informados.' };
+  }
+  if (params.phone !== undefined && !isValidPhone(phoneDigits)) {
+    return { ok: false, error: 'Informe um telefone/WhatsApp válido com DDD (10 ou 11 dígitos).' };
   }
   if (params.password.length < 6) {
     return { ok: false, error: 'A senha deve ter pelo menos 6 caracteres.' };
@@ -274,6 +305,7 @@ export function registerAccount(params: {
     email: cleanEmail,
     avatarUrl,
     cpfMasked: maskedCpf,
+    phoneDigits: phoneDigits || undefined,
     pixKey: formatCPFInput(cpfDigits),
     realBalanceCents: 0,
     bonusBalanceCents: seededBonus,
@@ -310,6 +342,7 @@ export function registerAccount(params: {
     email: cleanEmail,
     cpfDigits,
     cpfMasked: maskedCpf,
+    phoneDigits: phoneDigits || undefined,
     pixKey: formatCPFInput(cpfDigits),
     passwordHash: encodePassword(params.password),
     avatarUrl,
@@ -400,9 +433,38 @@ export function saveUserPlayerAndTransactions(
   updateAccountState(userId, (acc) => ({
     ...acc,
     name: playerState.name,
+    email: playerState.email || acc.email,
+    phoneDigits: playerState.phoneDigits || acc.phoneDigits,
     pixKey: playerState.pixKey || acc.pixKey,
     avatarUrl: playerState.avatarUrl,
     playerState,
     transactions,
+  }));
+}
+
+export function updateAccountPayerDetails(
+  userId: string,
+  details: { name: string; email: string; cpfDigits: string; phoneDigits: string }
+): UserAccount | null {
+  const cleanName = details.name.trim().replace(/\s+/g, ' ');
+  const cleanEmail = details.email.trim().toLowerCase();
+  const cleanCpf = details.cpfDigits.replace(/\D/g, '');
+  const cleanPhone = normalizePhoneDigits(details.phoneDigits);
+  const maskedCpf = isValidCPF(cleanCpf) ? maskCPF(cleanCpf) : undefined;
+
+  return updateAccountState(userId, (acc) => ({
+    ...acc,
+    name: cleanName.length >= 3 ? cleanName : acc.name,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ? cleanEmail : acc.email,
+    cpfDigits: isValidCPF(cleanCpf) ? cleanCpf : acc.cpfDigits,
+    cpfMasked: maskedCpf || acc.cpfMasked,
+    phoneDigits: isValidPhone(cleanPhone) ? cleanPhone : acc.phoneDigits,
+    playerState: {
+      ...acc.playerState,
+      name: cleanName.length >= 3 ? cleanName : acc.playerState.name,
+      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ? cleanEmail : acc.playerState.email,
+      cpfMasked: maskedCpf || acc.playerState.cpfMasked,
+      phoneDigits: isValidPhone(cleanPhone) ? cleanPhone : acc.playerState.phoneDigits,
+    },
   }));
 }

@@ -1,4 +1,4 @@
-import { handleCheckStatus } from '../../server/flevoPay.ts';
+import { handleCheckStatus } from '../../server/panteraPay.ts';
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'GET') {
@@ -6,7 +6,10 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   const url = new URL(req.url);
-  const hash = url.searchParams.get('hash') || '';
-  const result = await handleCheckStatus({ hash });
-  return Response.json(result.body, { status: result.status });
+  const id = url.searchParams.get('id') || url.searchParams.get('hash') || '';
+  const result = await handleCheckStatus({ id });
+  return Response.json(result.body, {
+    status: result.status,
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }

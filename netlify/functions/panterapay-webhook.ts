@@ -1,4 +1,4 @@
-import { handleWebhook } from '../../server/flevoPay.ts';
+import { handleWebhook } from '../../server/panteraPay.ts';
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') {
@@ -6,7 +6,11 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   const url = new URL(req.url);
-  const token = url.searchParams.get('token') || '';
+  const token =
+    url.searchParams.get('token') ||
+    req.headers.get('x-webhook-token') ||
+    req.headers.get('x-webhook-secret') ||
+    '';
   let payload: unknown = null;
 
   try {

@@ -1,0 +1,298 @@
+﻿PANTERA PAY - DOCUMENTAÇÃO DA API
+================================================================
+URL base: https://panterapay-production.up.railway.app
+Autenticação: envie sua chave secreta no header "Authorization" (ex.: Authorization: sk_live_...).
+Valores são sempre em centavos (R$ 14,90 = 1490).
+Gerado em 02/12/2026, 16:51:23
+
+INÍCIO RÁPIDO
+----------------------------------------------------------------
+curl -X POST https://panterapay-production.up.railway.app/transactions \
+  -H "Authorization: sk_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": 1490 }'
+
+PERMISSÕES DAS CHAVES (SCOPES)
+----------------------------------------------------------------
+- payments.create: Criar cobranças Pix
+- payments.read: Consultar cobranças
+- transfers.read: Consultar transferências
+- withdrawals.read: Consultar saques
+- withdrawals.create: Fazer saques
+- webhooks.manage: Gerenciar webhooks
+
+EVENTOS DE WEBHOOK
+----------------------------------------------------------------
+- payment.approved: Pix aprovado (Um cliente pagou a cobrança)
+- payment.failed: Pix não pago (A cobrança expirou ou falhou)
+- transfer-approved: Saque concluído (O dinheiro caiu na chave Pix)
+- transfer-failed: Saque não concluído (Falhou e voltou para o saldo)
+- pix.infraction: MED recebido (Um Pix recebido foi contestado)
+
+ENDPOINTS
+================================================================
+
+POST /transactions
+----------------------------------------------------------------
+Cria uma cobrança PIX
+Cria uma cobrança PIX (depósito) e retorna o QR Code e o código copia-e-cola para o pagador. O valor é sempre em centavos.
+
+Parâmetros:
+  - amount (integer, body, obrigatório): Valor em centavos (mín. 50). Ex.: 1490 = R$ 14,90.
+  - webhook (string, body): URL para receber a notificação quando o pagamento for aprovado.
+  - split_email (string, body): E-mail de outra conta Pantera Pay para dividir o valor (split).
+  - split_tax (integer, body): Percentual destinado ao parceiro no split (padrão 50).
+
+Exemplo de corpo:
+{
+  "amount": 1490
+}
+
+Exemplo (cURL):
+curl -X POST "https://panterapay-production.up.railway.app/transactions" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{"amount":1490}'
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/transactions", {
+  method: "POST",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    "amount": 1490
+  }),
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (201 Created):
+{
+  "message": "Transaction created successfully",
+  "status": "pending",
+  "id": "9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d",
+  "amount": 1490,
+  "qrCodeBase64": "data:image/png;base64,iVBORw0KGgoAAA...",
+  "copyPaste": "00020126580014br.gov.bcb.pix...6304ABCD",
+  "expiresAt": "2026-06-10T15:30:00.000Z",
+  "fee": 44,
+  "storeId": "usr_a1b2c3"
+}
+
+GET /transactions/:id
+----------------------------------------------------------------
+Consulta uma cobrança
+Consulta os detalhes e o status atual de uma cobrança pelo seu ID. Ao fazer polling do status de pagamento, use a query nocache=1 para ler sempre do banco.
+
+Parâmetros:
+  - id (string, path, obrigatório): ID da transação retornado na criação.
+  - nocache (string, query): Defina como 1 para ignorar o cache (útil em polling de status).
+
+Exemplo (cURL):
+curl -X GET "https://panterapay-production.up.railway.app/transactions/9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json"
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/transactions/9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d", {
+  method: "GET",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (200 OK):
+{
+  "id": "9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d",
+  "status": "PAID",
+  "type": "DEPOSIT",
+  "reason": "PIX_PAYMENT",
+  "amount": 1490,
+  "fee": 44,
+  "payer": { "name": "João da Silva", "document": "***.456.789-**" },
+  "storeId": "usr_a1b2c3",
+  "createdAt": "2026-06-10T14:30:00.000Z",
+  "paidAt": "2026-06-10T14:31:12.000Z"
+}
+
+GET /transactions
+----------------------------------------------------------------
+Lista cobranças
+Lista as transações da sua conta, com paginação e filtros opcionais por status, tipo e busca.
+
+Parâmetros:
+  - start (integer, query): Posição inicial (paginação). Padrão 1.
+  - limit (integer, query): Itens por página. Padrão 50.
+  - status (string, query): Filtra por status (ex.: PENDING, PAID).
+  - type (string, query): Filtra por tipo (DEPOSIT, WITHDRAWAL).
+  - search (string, query): Busca por ID ou nome do pagador.
+
+Exemplo (cURL):
+curl -X GET "https://panterapay-production.up.railway.app/transactions?limit=50&status=PAID" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json"
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/transactions?limit=50&status=PAID", {
+  method: "GET",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (200 OK):
+{
+  "status": "success",
+  "total": 128,
+  "start": 1,
+  "limit": 50,
+  "count": 50,
+  "transactions": [
+    {
+      "id": "9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d",
+      "status": "PAID",
+      "type": "DEPOSIT",
+      "amount": 1490,
+      "fee": 44,
+      "createdAt": "2026-06-10T14:30:00.000Z"
+    }
+  ]
+}
+
+POST /withdrawals
+----------------------------------------------------------------
+Realiza um saque via PIX
+Realiza um saque (transferência) via PIX para uma chave. Aceita CPF, CNPJ, e-mail, telefone, chave aleatória (EVP) ou copia-e-cola. O valor é em centavos.
+
+Parâmetros:
+  - pixKey (string, body, obrigatório): Chave de destino: CPF, CNPJ, e-mail, telefone, EVP ou copia-e-cola.
+  - amount (integer, body, obrigatório): Valor em centavos (mín. 50). Opcional só quando o copia-e-cola já tem valor.
+  - description (string, body): Descrição que aparece para o recebedor.
+
+Exemplo de corpo:
+{
+  "pixKey": "test@panterapay.finance",
+  "amount": 5000
+}
+
+Exemplo (cURL):
+curl -X POST "https://panterapay-production.up.railway.app/withdrawals" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{"pixKey":"test@panterapay.finance","amount":5000}'
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/withdrawals", {
+  method: "POST",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    "pixKey": "test@panterapay.finance",
+    "amount": 5000
+  }),
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (201 Created):
+{
+  "message": "Withdraw request created successfully",
+  "status": "pending",
+  "id": "f1e2d3c4-b5a6-4789-9c0d-1a2b3c4d5e6f",
+  "amount": 5000,
+  "pixKey": "test@panterapay.finance",
+  "pixKeyType": "EMAIL",
+  "fee": 250
+}
+
+POST /balance
+----------------------------------------------------------------
+Consulta o saldo da conta
+Consulta o saldo da sua conta: disponível, bloqueado, total e líquido. Não requer corpo na requisição.
+
+Exemplo (cURL):
+curl -X POST "https://panterapay-production.up.railway.app/balance" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json"
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/balance", {
+  method: "POST",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (200 OK):
+{
+  "codeStatus": 200,
+  "balance": {
+    "id": "usr_a1b2c3",
+    "balance": 1530.50,
+    "balance_available": 1530.50,
+    "balance_locked": 0,
+    "balance_infractions": 0,
+    "totalBalances": 8240.00,
+    "netBalance": 1530.50,
+    "fees": { "saque": 250 }
+  }
+}
+
+GET /webhooks
+----------------------------------------------------------------
+Lista webhooks
+Lista os webhooks configurados na sua conta. A signing secret é retornada mascarada por segurança.
+
+Exemplo (cURL):
+curl -X GET "https://panterapay-production.up.railway.app/webhooks" \
+  -H "Authorization: sk_live_sua_chave_aqui" \
+  -H "Content-Type: application/json"
+
+Exemplo (Node.js):
+const res = await fetch("https://panterapay-production.up.railway.app/webhooks", {
+  method: "GET",
+  headers: {
+    "Authorization": "sk_live_sua_chave_aqui",
+    "Content-Type": "application/json",
+  },
+})
+
+const data = await res.json()
+console.log(data)
+
+Resposta (200 OK):
+{
+  "status": "success",
+  "webhooks": [
+    {
+      "id": "665fbe1c9a2d4e0012ab34cd",
+      "accountId": "usr_a1b2c3",
+      "url": "https://seusite.com/webhooks/panterapay",
+      "events": ["payment.approved", "payment.failed"],
+      "active": true,
+      "secret": "whsec_ab12...cd34",
+      "createdAt": "2026-06-01T10:00:00.000Z"
+    }
+  ]
+}
+
+================================================================
+Pantera Pay · panterapay.finance

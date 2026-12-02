@@ -6,14 +6,30 @@ import {
   createPixDeposit,
   checkPixStatus,
   copyTextToClipboard,
+  parseBRLInputToCents,
   PixDepositData,
-} from '../services/flevoPay';
+} from '../services/panteraPay';
+import {
+  formatCPFInput,
+  formatPhoneInput,
+  isValidCPF,
+  isValidPhone,
+  normalizePhoneDigits,
+} from '../services/authStorage';
 
 interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
   player: PlayerState;
   cpfDigits?: string;
+  playerEmail?: string;
+  phoneDigits?: string;
+  onUpdatePayerDetails?: (details: {
+    name: string;
+    email: string;
+    cpfDigits: string;
+    phoneDigits: string;
+  }) => void;
   onConfirmDeposit: (amountCents: number) => void;
   onCopyPixToast?: (copiedOk: boolean) => void;
 }
@@ -25,6 +41,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   onClose,
   player,
   cpfDigits,
+  playerEmail,
+  phoneDigits,
+  onUpdatePayerDetails,
   onConfirmDeposit,
   onCopyPixToast,
 }) => {
@@ -36,7 +55,14 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [pixCopied, setPixCopied] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [apiErrorMeta, setApiErrorMeta] = useState<{ errorCode?: string; diagnosticId?: string } | null>(null);
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
+
+  const [payerName, setPayerName] = useState<string>('');
+  const [payerEmailInput, setPayerEmailInput] = useState<string>('');
+  const [payerCpfInput, setPayerCpfInput] = useState<string>('');
+  const [payerPhoneInput, setPayerPhoneInput] = useState<string>('');
+  const [editingPayer, setEditingPayer] = useState<boolean>(false);
 
   const [transactionId, setTransactionId] = useState<string>('');
   const [pixData, setPixData] = useState<PixDepositData | null>(null);
@@ -56,17 +82,45 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
   const totalPlayableWithBonusCents = player.realBalanceCents + player.bonusBalanceCents;
 
-  useEffect(() => {
-    setAmountInput((amountCents / 100).toFixed(2).replace('.', ','));
-  }, [amountCents]);
+  const formatCentsForInput = (cents: number): string =>
+    (Math.max(0, cents) / 100).toFixed(2).replace('.', ',');
+
+  const selectProgrammaticAmount = (nextCents: number) => {
+    const clamped = Math.max(200, Math.min(5000000, Math.round(nextCents)));
+    setAmountCents(clamped);
+    setAmountInput(formatCentsForInput(clamped));
+    setApiError(null);
+    setApiErrorMeta(null);
+  };
 
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      setAmountCents(10000);
+      setAmountInput('100,00');
+      const resolvedName = player.name && player.name !== 'Visitante' ? player.name : '';
+      const resolvedEmail = playerEmail || player.email || '';
+      const resolvedCpf = cpfDigits ? formatCPFInput(cpfDigits) : '';
+      const rawPhone = phoneDigits || player.phoneDigits || '';
+      const resolvedPhone = rawPhone ? formatPhoneInput(rawPhone) : '';
+
+      setPayerName(resolvedName);
+      setPayerEmailInput(resolvedEmail);
+      setPayerCpfInput(resolvedCpf);
+      setPayerPhoneInput(resolvedPhone);
+
+      const allPresentAndValid =
+        resolvedName.trim().length >= 3 &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(resolvedEmail.trim()) &&
+        isValidCPF(resolvedCpf) &&
+        isValidPhone(resolvedPhone);
+      setEditingPayer(!allPresentAndValid);
+    } else {
       setCurrentStep('select_amount');
       setIsGenerating(false);
       setIsVerifying(false);
       setPixCopied(false);
       setApiError(null);
+      setApiErrorMeta(null);
       setVerifyFeedback(null);
       setPixData(null);
       setTransactionId('');
@@ -75,7 +129,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         pollIntervalRef.current = null;
       }
     }
-  }, [isOpen]);
+  }, [isOpen, player.name, player.email, player.phoneDigits, cpfDigits, playerEmail, phoneDigits]);
 
   // Expiration Countdown
   useEffect(() => {
@@ -106,6 +160,12 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       const statusResult = await checkPixStatus(transactionId);
       if (active && statusResult.isPaid) {
         handlePaymentSuccess(statusResult.redirectUrl);
+      } else if (active && statusResult.isFailed) {
+        setVerifyFeedback('Esta cobrança PIX expirou ou foi cancelada. Gere um novo QR Code para depositar.');
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
       }
     }, 3000);
 
@@ -119,20 +179,24 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   }, [currentStep, transactionId]);
 
   const handleAmountTextChange = (raw: string) => {
-    setAmountInput(raw);
-    const cleaned = raw.replace(/[^\d.,]/g, '').replace(',', '.');
-    const parsed = parseFloat(cleaned);
-    if (!isNaN(parsed) && parsed > 0) {
-      setAmountCents(Math.round(parsed * 100));
-    }
+    const sanitized = raw.replace(/[^\d.,]/g, '');
+    setAmountInput(sanitized);
+    setApiError(null);
+    setApiErrorMeta(null);
+    setAmountCents(parseBRLInputToCents(sanitized));
   };
 
   const handleGeneratePix = async () => {
     sound.playClick();
     setApiError(null);
+    setApiErrorMeta(null);
 
     if (amountCents < 200) {
       setApiError('O valor mínimo para transação é de R$ 2,00.');
+      return;
+    }
+    if (amountCents > 5000000) {
+      setApiError('O valor máximo por depósito PIX é de R$ 50.000,00.');
       return;
     }
     if (player.dailyDepositedCents + amountCents > player.dailyDepositLimitCents) {
@@ -144,19 +208,66 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       return;
     }
 
+    const cleanName = payerName.trim().replace(/\s+/g, ' ');
+    const cleanEmail = payerEmailInput.trim().toLowerCase();
+    const cleanCpf = payerCpfInput.replace(/\D/g, '');
+    const cleanPhone = normalizePhoneDigits(payerPhoneInput);
+
+    if (cleanName.length < 3) {
+      setEditingPayer(true);
+      setApiError('Informe o nome completo do titular para gerar o PIX.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setEditingPayer(true);
+      setApiError('Informe um e-mail válido para emissão do PIX.');
+      return;
+    }
+    if (!isValidCPF(cleanCpf)) {
+      setEditingPayer(true);
+      setApiError('Informe um CPF válido (11 dígitos) para gerar o PIX.');
+      return;
+    }
+    if (!isValidPhone(cleanPhone)) {
+      setEditingPayer(true);
+      setApiError('Informe um telefone/WhatsApp válido com DDD (10 ou 11 dígitos).');
+      return;
+    }
+
+    onUpdatePayerDetails?.({
+      name: cleanName,
+      email: cleanEmail,
+      cpfDigits: cleanCpf,
+      phoneDigits: cleanPhone,
+    });
+    setEditingPayer(false);
     setIsGenerating(true);
 
     try {
-      const response = await createPixDeposit(amountCents);
+      const response = await createPixDeposit(amountCents, {
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        document: cleanCpf,
+      });
 
       if (!response.success) {
         setApiError(response.error);
+        setApiErrorMeta(
+          response.diagnosticId || response.errorCode
+            ? { errorCode: response.errorCode, diagnosticId: response.diagnosticId }
+            : null
+        );
         return;
       }
 
       setTransactionId(response.transactionId);
       setPixData(response.pix);
-      setSecondsRemaining(900);
+      const parsedExpiry = response.pix.expiresAt ? Date.parse(response.pix.expiresAt) : NaN;
+      const computedSecs = Number.isFinite(parsedExpiry)
+        ? Math.max(60, Math.min(3600, Math.round((parsedExpiry - Date.now()) / 1000)))
+        : 900;
+      setSecondsRemaining(computedSecs);
       setPollCount(0);
       setPixCopied(false);
       setVerifyFeedback(null);
@@ -341,7 +452,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between font-space text-[11px] text-on-surface-variant uppercase font-semibold">
                 <span>Valor do Aporte</span>
-                <span className="text-primary font-bold">Mín: R$ 20,00</span>
+                <span className="text-primary font-bold">Mín: R$ 2,00</span>
               </div>
               <div className="relative flex items-center justify-between px-4 py-2.5 rounded-2xl bg-surface-container-lowest/90 shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)] border border-surface-container-highest/30">
                 <div className="flex items-baseline gap-1.5 flex-1 min-w-0">
@@ -351,9 +462,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                     inputMode="decimal"
                     value={amountInput}
                     onChange={(e) => handleAmountTextChange(e.target.value)}
-                    onBlur={() =>
-                      setAmountInput((Math.max(200, amountCents) / 100).toFixed(2).replace('.', ','))
-                    }
+                    onBlur={() => setAmountInput(formatCentsForInput(amountCents))}
                     className="w-full bg-transparent font-sora text-[30px] font-bold text-primary tabular-nums tracking-tight focus:outline-none drop-shadow-[0_0_12px_rgba(225,29,72,0.3)]"
                   />
                 </div>
@@ -361,7 +470,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   <button
                     onClick={() => {
                       sound.playClick();
-                      setAmountCents(Math.max(2000, amountCents - 1000));
+                      selectProgrammaticAmount(Math.max(200, amountCents - 1000));
                     }}
                     className="w-8 h-8 rounded-full bg-surface-container-high text-on-surface flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
                     type="button"
@@ -371,7 +480,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   <button
                     onClick={() => {
                       sound.playClick();
-                      setAmountCents(amountCents + 1000);
+                      selectProgrammaticAmount(amountCents + 1000);
                     }}
                     className="w-8 h-8 rounded-full bg-surface-container-high text-primary flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
                     type="button"
@@ -383,9 +492,20 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             </div>
 
             {apiError && (
-              <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-error-container/40 border border-error/40 text-error font-space text-[11px] leading-snug">
-                <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5">error</span>
-                <span>{apiError}</span>
+              <div className="flex flex-col gap-1.5 px-3 py-2.5 rounded-xl bg-error-container/40 border border-error/40 text-error font-space text-[11px] leading-snug">
+                <div className="flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5">error</span>
+                  <span>{apiError}</span>
+                </div>
+                {apiErrorMeta && (apiErrorMeta.diagnosticId || apiErrorMeta.errorCode) && (
+                  <div className="flex items-center justify-between gap-2 pl-6 pt-0.5 text-[10px] font-mono text-error/80">
+                    <span>
+                      {apiErrorMeta.diagnosticId ? `Ref: ${apiErrorMeta.diagnosticId}` : ''}
+                      {apiErrorMeta.diagnosticId && apiErrorMeta.errorCode ? ' · ' : ''}
+                      {apiErrorMeta.errorCode || ''}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -397,8 +517,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                     key={q.val}
                     onClick={() => {
                       sound.playClick();
-                      setApiError(null);
-                      setAmountCents(q.val);
+                      selectProgrammaticAmount(q.val);
                     }}
                     className={`min-h-[44px] flex flex-col items-center justify-center py-2 px-1 rounded-xl transition-all active:scale-95 border cursor-pointer ${
                       isSelected
@@ -460,6 +579,73 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 Deposite <strong className="text-on-surface tabular-nums">{formatBRL(amountCents)}</strong> e jogue com{' '}
                 <strong className="text-secondary font-bold tabular-nums">{formatBRL(amountCents * 5)}</strong> direto nos jogos.
               </p>
+            </div>
+
+            {/* Registered Payer Data Card (Name, CPF, Phone, Email) */}
+            <div className="rounded-2xl bg-surface-container-lowest/90 border border-surface-container-highest/40 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="material-symbols-outlined text-[16px] text-secondary shrink-0">badge</span>
+                  <span className="font-space text-[11px] font-bold text-on-surface uppercase tracking-wide truncate">
+                    Titular do PIX (Dados da Conta)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setEditingPayer((prev) => !prev);
+                  }}
+                  className="font-space text-[11px] font-bold text-secondary hover:underline cursor-pointer shrink-0"
+                >
+                  {editingPayer ? 'Ocultar' : 'Editar'}
+                </button>
+              </div>
+
+              {!editingPayer ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-space text-on-surface-variant">
+                  <span className="text-on-surface font-semibold">{payerName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">CPF {payerCpfInput}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{payerPhoneInput}</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                  <input
+                    type="text"
+                    value={payerName}
+                    onChange={(e) => setPayerName(e.target.value)}
+                    placeholder="Nome completo do titular"
+                    className="w-full h-9 px-3 rounded-xl bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none"
+                  />
+                  <input
+                    type="email"
+                    value={payerEmailInput}
+                    onChange={(e) => setPayerEmailInput(e.target.value)}
+                    placeholder="E-mail"
+                    className="w-full h-9 px-3 rounded-xl bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={payerCpfInput}
+                    onChange={(e) => setPayerCpfInput(formatCPFInput(e.target.value))}
+                    placeholder="CPF: 000.000.000-00"
+                    maxLength={14}
+                    className="w-full h-9 px-3 rounded-xl bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none tabular-nums"
+                  />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={payerPhoneInput}
+                    onChange={(e) => setPayerPhoneInput(formatPhoneInput(e.target.value))}
+                    placeholder="Telefone: (11) 99999-9999"
+                    maxLength={15}
+                    className="w-full h-9 px-3 rounded-xl bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none tabular-nums"
+                  />
+                </div>
+              )}
             </div>
 
             <button

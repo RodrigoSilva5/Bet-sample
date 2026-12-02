@@ -6,9 +6,18 @@
   NODE_VERSION = "20"
   NPM_FLAGS = "--legacy-peer-deps"
 
-# Proxies seguros da FlevoPay via Netlify Functions (sem expor segredos no browser)
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# Proxies seguros da Pantera Pay via Netlify Functions (sem expor segredos no browser)
 [[redirects]]
   from = "/api/pix/create"
+  to = "/.netlify/functions/pix-create"
+  status = 200
+
+[[redirects]]
+  from = "/api/panterapay/transactions"
   to = "/.netlify/functions/pix-create"
   status = 200
 
@@ -18,13 +27,23 @@
   status = 200
 
 [[redirects]]
-  from = "/webhooks/FlevoPay"
-  to = "/.netlify/functions/flevopay-webhook"
+  from = "/api/panterapay/status"
+  to = "/.netlify/functions/pix-status"
   status = 200
 
 [[redirects]]
-  from = "/webhooks/flevopay"
-  to = "/.netlify/functions/flevopay-webhook"
+  from = "/webhooks/panterapay"
+  to = "/.netlify/functions/panterapay-webhook"
+  status = 200
+
+[[redirects]]
+  from = "/webhooks/PanteraPay"
+  to = "/.netlify/functions/panterapay-webhook"
+  status = 200
+
+[[redirects]]
+  from = "/api/pix/health"
+  to = "/.netlify/functions/pix-health"
   status = 200
 
 [[redirects]]

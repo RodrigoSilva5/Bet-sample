@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { handleCheckStatus, handleCreatePix, handleWebhook } from './server/flevoPay.ts';
+import { handleCheckStatus, handleCreatePix, handlePixHealth, handleWebhook } from './server/panteraPay.ts';
 import { handleFortuneTigerSpin } from './server/fortuneTiger.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -19,21 +19,36 @@ async function startServer() {
   app.use(express.json({ limit: '256kb' }));
 
   const createPixRoute: express.RequestHandler = async (req, res) => {
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol;
+    const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.get('host') || '';
+    const requestOrigin = host ? `${proto}://${host}` : undefined;
     const result = await handleCreatePix({
       amountCents: req.body?.amountCents,
       description: req.body?.description,
+      customer: req.body?.customer,
+      tracking: req.body?.tracking,
+      requestOrigin,
     });
     res.status(result.status).json(result.body);
   };
 
   const checkStatusRoute: express.RequestHandler = async (req, res) => {
-    const hashParam = typeof req.query.hash === 'string' ? req.query.hash : '';
-    const result = await handleCheckStatus({ hash: hashParam });
-    res.status(result.status).json(result.body);
+    const idParam =
+      typeof req.query.id === 'string'
+        ? req.query.id
+        : typeof req.query.hash === 'string'
+          ? req.query.hash
+          : '';
+    const result = await handleCheckStatus({ id: idParam });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   };
 
   const webhookRoute: express.RequestHandler = async (req, res) => {
-    const tokenParam = typeof req.query.token === 'string' ? req.query.token : '';
+    const headerToken =
+      (req.headers['x-webhook-token'] as string | undefined) ||
+      (req.headers['x-webhook-secret'] as string | undefined) ||
+      '';
+    const tokenParam = typeof req.query.token === 'string' ? req.query.token : headerToken;
     const result = await handleWebhook({ token: tokenParam, payload: req.body });
     res.status(result.status).json(result.body);
   };
@@ -46,15 +61,19 @@ async function startServer() {
     res.status(result.status).json(result.body);
   };
 
-  // Primary PIX proxy & webhook endpoints
+  // Primary PIX proxy & Pantera Pay webhook endpoints
   app.post('/api/pix/create', createPixRoute);
-  app.post('/api/flevopay/create_pix', createPixRoute);
+  app.post('/api/panterapay/transactions', createPixRoute);
 
   app.get('/api/pix/status', checkStatusRoute);
-  app.get('/api/flevopay/check_status', checkStatusRoute);
+  app.get('/api/panterapay/status', checkStatusRoute);
+  app.get('/api/pix/health', (_req, res) => {
+    const result = handlePixHealth();
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
 
-  app.post('/webhooks/FlevoPay', webhookRoute);
-  app.post('/webhooks/flevopay', webhookRoute);
+  app.post('/webhooks/panterapay', webhookRoute);
+  app.post('/webhooks/PanteraPay', webhookRoute);
 
   // Authoritative slot spin endpoint
   app.post('/api/slots/fortune-tiger/spin', fortuneTigerSpinRoute);

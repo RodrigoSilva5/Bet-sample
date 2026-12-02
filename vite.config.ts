@@ -47,8 +47,11 @@ export default defineConfig(() => {
             },
           ],
         },
+        workbox: {
+          navigateFallbackDenylist: [/^\/api\//, /^\/webhooks\//, /^\/\.netlify\//],
+        },
         devOptions: {
-          enabled: true,
+          enabled: false,
         },
       }),
     ],

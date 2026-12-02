@@ -1,6 +1,7 @@
 import {
   Application,
   Assets,
+  Circle,
   Container,
   Graphics,
   Sprite,
@@ -82,6 +83,11 @@ export class FortuneTigerEngine {
   private sound: SoundEngine;
 
   private rootContainer = new Container();
+  private viewportBgContainer = new Container();
+  private viewportBgGfx = new Graphics();
+  private viewportEmbers: EmberParticle[] = [];
+  private viewportW = DESIGN_WIDTH;
+  private viewportH = DESIGN_HEIGHT;
   private sceneContainer = new Container();
   private layers!: LayerManager;
 
@@ -168,18 +174,22 @@ export class FortuneTigerEngine {
   private baseSceneX = 0;
   private baseSceneY = 0;
 
-  // Geometry on logical 540 x 960 stage
+  // Geometry on logical 540 x 960 stage (measured directly against PNG sprite alpha bounds)
+  // GridFrame PNG (669x373): outer 299x337, inner 3x3 window 239x277 centered at (334, 202) vs anchor (334.5, 186.5)
   private readonly gridCenterX = 270;
-  private readonly gridCenterY = 412;
-  private readonly gridScale = 1.6;
-  private readonly gridWinW = 239 * 1.6; // 382.4
-  private readonly gridWinH = 245 * 1.6; // 392.0
-  private readonly colWidth = (239 * 1.6) / 3;
-  private readonly rowHeight = (245 * 1.6) / 3;
+  private readonly gridCenterY = 460;
+  private readonly gridScaleX = 1.24;
+  private readonly gridScaleY = 1.12;
+  private readonly gridWinW = 239 * 1.24; // 296.36px
+  private readonly gridWinH = 277 * 1.12; // 310.24px
+  private readonly reelCenterX = 270;
+  private readonly reelCenterY = 460 + 15.5 * 1.12; // 477.36px
+  private readonly colWidth = (239 * 1.24) / 3;
+  private readonly rowHeight = (277 * 1.12) / 3;
 
   private readonly hudCenterX = 270;
-  private readonly hudCenterY = 795;
-  private readonly hudScale = 1.06;
+  private readonly hudCenterY = 796;
+  private readonly hudScale = 1.03;
 
   constructor(host: HTMLElement, options: FortuneTigerEngineOptions = {}) {
     this.host = host;
@@ -245,9 +255,12 @@ export class FortuneTigerEngine {
       }
 
       app.stage.addChild(this.rootContainer);
+      this.viewportBgContainer.addChild(this.viewportBgGfx);
+      this.rootContainer.addChild(this.viewportBgContainer);
       this.rootContainer.addChild(this.sceneContainer);
       this.layers = new LayerManager(this.sceneContainer);
 
+      this.buildViewportBackdrop();
       this.buildBackgroundLayer();
       this.buildMascotAndPagodaLayers();
       this.buildReelsAndGridLayers();
@@ -321,6 +334,11 @@ export class FortuneTigerEngine {
 
     this.sound.destroy();
     this.layers?.destroy();
+    this.embers = [];
+    this.viewportEmbers = [];
+    this.sparks = [];
+    this.coins = [];
+    this.reelColumns = [];
 
     if (this.app) {
       this.app.destroy({ removeView: true }, { children: true });
@@ -368,10 +386,14 @@ export class FortuneTigerEngine {
     if (!this.app || this.destroyed) return;
     const rect = this.host.getBoundingClientRect();
     const w = Math.max(300, Math.floor(rect.width));
-    const h = Math.max(360, Math.floor(rect.height));
+    const h = Math.max(320, Math.floor(rect.height));
 
+    this.viewportW = w;
+    this.viewportH = h;
     this.app.renderer.resize(w, h);
+    this.drawViewportBackdrop(w, h);
 
+    // Fill the host cleanly while preserving full visibility of mascot, pagoda & bottom HUD
     const scale = Math.min(w / DESIGN_WIDTH, h / DESIGN_HEIGHT);
     this.sceneContainer.scale.set(scale);
     this.baseSceneX = (w - DESIGN_WIDTH * scale) * 0.5;
@@ -386,13 +408,59 @@ export class FortuneTigerEngine {
     };
   }
 
+  private buildViewportBackdrop(): void {
+    for (let i = 0; i < 16; i++) {
+      const ember = new Graphics();
+      const radius = 1.6 + (i % 3) * 1.1;
+      ember
+        .circle(0, 0, radius)
+        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xf97316, alpha: 0.45 });
+      ember.position.set(((i * 97) % 1200) + 20, (i * 73) % 800);
+      this.viewportBgContainer.addChild(ember);
+      this.viewportEmbers.push({
+        gfx: ember,
+        speedY: 0.016 + (i % 4) * 0.007,
+        driftX: ((i % 3) - 1) * 0.01 + 0.005,
+        phase: i * 0.85,
+      });
+    }
+  }
+
+  private drawViewportBackdrop(w: number, h: number): void {
+    const g = this.viewportBgGfx;
+    g.clear();
+    g.rect(0, 0, w, h).fill(0x120204);
+
+    const cx = w * 0.5;
+    const cy = h * 0.48;
+    const maxR = Math.max(w, h) * 0.65;
+
+    // Warm crimson imperial temple aura extending seamlessly across desktop & mobile screens
+    g.circle(cx, cy, maxR).fill({ color: 0x3b040b, alpha: 0.46 });
+    g.circle(cx, h * 0.36, Math.min(w, h) * 0.55).fill({ color: 0x7f0b17, alpha: 0.32 });
+    g.circle(cx, h * 0.18, Math.min(w, h) * 0.36).fill({ color: 0xb91c1c, alpha: 0.22 });
+
+    // Subtle warm golden side columns on wide viewports so the stage feels anchored in a temple hall
+    if (w > h * 0.72) {
+      const pillarOffset = Math.min(w * 0.34, 340);
+      g.circle(cx - pillarOffset, cy, h * 0.42).fill({ color: 0x5c0712, alpha: 0.28 });
+      g.circle(cx + pillarOffset, cy, h * 0.42).fill({ color: 0x5c0712, alpha: 0.28 });
+    }
+
+    for (let i = 0; i < this.viewportEmbers.length; i++) {
+      const ember = this.viewportEmbers[i];
+      if (ember.gfx.x > w || ember.gfx.y > h) {
+        ember.gfx.position.set(((i * 97) % Math.max(1, w)), ((i * 73) % Math.max(1, h)));
+      }
+    }
+  }
+
   private buildBackgroundLayer(): void {
     const bgLayer = this.layers.getLayer(LayerZ.BACKGROUND);
     const bg = new Graphics();
-    bg.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill(0x140204);
-    bg.circle(270, 340, 290).fill({ color: 0x5c0712, alpha: 0.5 });
-    bg.circle(270, 150, 195).fill({ color: 0xb91c1c, alpha: 0.3 });
-    bg.circle(270, 740, 240).fill({ color: 0x45040b, alpha: 0.48 });
+    bg.circle(270, 340, 310).fill({ color: 0x5c0712, alpha: 0.46 });
+    bg.circle(270, 145, 210).fill({ color: 0xb91c1c, alpha: 0.34 });
+    bg.circle(270, 740, 260).fill({ color: 0x45040b, alpha: 0.44 });
     bgLayer.addChild(bg);
 
     // 20 continuous floating golden embers with smooth sinusoidal drift
@@ -401,7 +469,7 @@ export class FortuneTigerEngine {
       const radius = 1.5 + (i % 3) * 0.95;
       ember
         .circle(0, 0, radius)
-        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfb923c, alpha: 0.62 });
+        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfb923c, alpha: 0.65 });
       ember.position.set((i * 53) % DESIGN_WIDTH, (i * 87) % DESIGN_HEIGHT);
       bgLayer.addChild(ember);
       this.embers.push({
@@ -417,13 +485,15 @@ export class FortuneTigerEngine {
     const mascotLayer = this.layers.getLayer(LayerZ.MASCOT);
     const pagodaLayer = this.layers.getLayer(LayerZ.PAGODA_FRAME);
 
-    this.tigerRig = new TigerSkeletonRig(this.textures.tigerMascot, 270, 132, 0.62);
+    // Positioned cleanly above the pagoda green roof eaves so crown, face, paws & Ruyi are 100% unclipped
+    this.tigerRig = new TigerSkeletonRig(this.textures.tigerMascot, 270, 120, 0.54);
     mascotLayer.addChild(this.tigerRig);
 
+    // Pagoda Temple (artwork center is 302.5, 198.5 inside 612x408; +6px X centers pillars symmetrically)
     const pagoda = new Sprite(this.textures.pagodaStage);
     pagoda.anchor.set(0.5);
-    pagoda.position.set(270, 386);
-    pagoda.scale.set(1.36);
+    pagoda.position.set(276, 424);
+    pagoda.scale.set(1.74, 1.28);
     pagodaLayer.addChild(pagoda);
   }
 
@@ -433,20 +503,20 @@ export class FortuneTigerEngine {
     const gridLayer = this.layers.getLayer(LayerZ.GRID_FRAME);
     const paylinesLayer = this.layers.getLayer(LayerZ.PAYLINES);
 
-    const startX = this.gridCenterX - this.gridWinW / 2;
-    const startY = this.gridCenterY - this.gridWinH / 2;
+    const startX = this.reelCenterX - this.gridWinW / 2;
+    const startY = this.reelCenterY - this.gridWinH / 2;
 
-    // Deep crimson reel well behind the 3 columns
+    // Deep crimson reel well strictly inside the 3x3 inner window so pagoda pillars & roof remain 100% visible
     const wellBg = new Graphics();
     wellBg
-      .roundRect(startX - 5, startY - 5, this.gridWinW + 10, this.gridWinH + 10, 14)
+      .roundRect(startX - 4, startY - 4, this.gridWinW + 8, this.gridWinH + 8, 10)
       .fill(0x280408);
     reelsLayer.addChild(wellBg);
 
     // Mask placed cleanly in LayerZ.REEL_MASK
     const reelMask = new Graphics();
     reelMask
-      .roundRect(startX, startY, this.gridWinW, this.gridWinH, 8)
+      .roundRect(startX, startY, this.gridWinW, this.gridWinH, 6)
       .fill(0xffffff);
     maskLayer.addChild(reelMask);
 
@@ -475,11 +545,11 @@ export class FortuneTigerEngine {
       this.reelColumns.push(reelCol);
     }
 
-    // Golden 3x3 grid overlay frame
+    // Golden 3x3 grid overlay frame centered inside the pagoda pillars
     const gridFrame = new Sprite(this.textures.gridFrame);
     gridFrame.anchor.set(0.5);
     gridFrame.position.set(this.gridCenterX, this.gridCenterY);
-    gridFrame.scale.set(this.gridScale);
+    gridFrame.scale.set(this.gridScaleX, this.gridScaleY);
     gridLayer.addChild(gridFrame);
 
     // Sticky locked cells layer & golden sticky frames
@@ -499,7 +569,7 @@ export class FortuneTigerEngine {
 
   private buildFeatureEmblem(parentLayer: Container): void {
     this.featureEmblemContainer.visible = false;
-    this.featureEmblemContainer.position.set(270, 186);
+    this.featureEmblemContainer.position.set(270, 266);
 
     const badge = new Graphics();
     badge
@@ -547,9 +617,9 @@ export class FortuneTigerEngine {
     hudSprite.scale.set(this.hudScale);
     hudLayer.addChild(hudSprite);
 
-    // Marquee bar covering sample baked text
-    const marqueeLeft = this.hudPos(126, 86);
-    const marqueeRight = this.hudPos(496, 114);
+    // Marquee bar covering sample baked text ("Full screen win!") cleanly
+    const marqueeLeft = this.hudPos(88, 76);
+    const marqueeRight = this.hudPos(526, 118);
     const marqueeBg = new Graphics();
     marqueeBg
       .roundRect(
@@ -559,15 +629,15 @@ export class FortuneTigerEngine {
         marqueeRight.y - marqueeLeft.y,
         10
       )
-      .fill({ color: 0x990b17, alpha: 0.97 });
+      .fill({ color: 0xa10c19, alpha: 0.98 });
     hudLayer.addChild(marqueeBg);
 
-    const marqueeCenter = this.hudPos(311, 100);
+    const marqueeCenter = this.hudPos(307, 97);
     this.marqueeText = new Text({
       text: 'MULTIPLICADOR ATIVO ATÉ 10X',
       style: {
         fontFamily: 'Cinzel, serif',
-        fontSize: 14,
+        fontSize: 13.5,
         fontWeight: '800',
         fill: 0xffd55a,
         letterSpacing: 0.6,
@@ -577,21 +647,21 @@ export class FortuneTigerEngine {
     this.marqueeText.position.set(marqueeCenter.x, marqueeCenter.y);
     hudLayer.addChild(this.marqueeText);
 
-    // Balance / Bet / Win Value Covers preserving left golden icons
+    // Balance / Bet / Win Value Covers aligned to exact PNG pill interiors (preserving left golden icons)
     const pillSpecs = [
-      { x1: 118, x2: 222, defaultText: formatBrlCurrency(this.balanceCents), color: 0xffffff, key: 'bal' },
+      { x1: 104, x2: 212, defaultText: formatBrlCurrency(this.balanceCents), color: 0xffffff, key: 'bal' },
       {
-        x1: 268,
-        x2: 374,
+        x1: 254,
+        x2: 390,
         defaultText: formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]),
         color: 0xffffff,
         key: 'bet',
       },
-      { x1: 422, x2: 530, defaultText: formatBrlCurrency(0), color: 0xffd55a, key: 'win' },
+      { x1: 434, x2: 534, defaultText: formatBrlCurrency(0), color: 0xffd55a, key: 'win' },
     ] as const;
 
-    const pillTop = this.hudPos(0, 155).y;
-    const pillBot = this.hudPos(0, 185).y;
+    const pillTop = this.hudPos(0, 156).y;
+    const pillBot = this.hudPos(0, 188).y;
 
     for (const spec of pillSpecs) {
       const lx = this.hudPos(spec.x1, 0).x;
@@ -604,7 +674,7 @@ export class FortuneTigerEngine {
         text: spec.defaultText,
         style: {
           fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 13,
+          fontSize: 12.5,
           fontWeight: '700',
           fill: spec.color,
         },
@@ -618,10 +688,10 @@ export class FortuneTigerEngine {
       else this.winText = txt;
     }
 
-    // Emerald center spin button rotating swirl ring (spinSwirlGfx)
-    const spinPos = this.hudPos(306, 236);
+    // Emerald center spin button rotating swirl ring (exact center 310.5, 248 in HUD PNG)
+    const spinPos = this.hudPos(310.5, 248);
     this.spinSwirlGfx.position.set(spinPos.x, spinPos.y);
-    const spinR = 40 * this.hudScale;
+    const spinR = 41 * this.hudScale;
     this.spinSwirlGfx
       .arc(0, 0, spinR, 0, Math.PI * 0.65)
       .stroke({ width: 3.5, color: 0x34d399, alpha: 0.92, cap: 'round' })
@@ -629,29 +699,27 @@ export class FortuneTigerEngine {
       .stroke({ width: 3.5, color: 0xfef08a, alpha: 0.85, cap: 'round' });
     hudLayer.addChild(this.spinSwirlGfx);
 
-    // Green active indicator rings around TURBO and AUTO
-    const turboPos = this.hudPos(134, 242);
+    // Green active indicator rings around TURBO (133, 245) and AUTO (487, 245)
+    const turboPos = this.hudPos(133, 245);
     this.turboRingGfx.position.set(turboPos.x, turboPos.y);
     hudLayer.addChild(this.turboRingGfx);
 
-    const autoPos = this.hudPos(476, 242);
+    const autoPos = this.hudPos(487, 245);
     this.autoRingGfx.position.set(autoPos.x, autoPos.y);
     hudLayer.addChild(this.autoRingGfx);
     this.redrawModeRings();
 
-    // Transparent interactive hit-areas aligned to HUD console artwork
-    this.createHudHitButton(hudLayer, turboPos.x, turboPos.y, 30, () => this.toggleTurbo());
-    this.createHudHitButton(hudLayer, this.hudPos(208, 242).x, this.hudPos(208, 242).y, 28, () =>
-      this.changeBet(-1)
-    );
-    this.createHudHitButton(hudLayer, spinPos.x, spinPos.y, 46, () => this.handleSpinPress());
-    this.createHudHitButton(hudLayer, this.hudPos(404, 242).x, this.hudPos(404, 242).y, 28, () =>
-      this.changeBet(1)
-    );
-    this.createHudHitButton(hudLayer, autoPos.x, autoPos.y, 30, () => this.toggleAuto());
-    this.createHudHitButton(hudLayer, this.hudPos(525, 242).x, this.hudPos(525, 242).y, 26, () =>
-      this.togglePaytable(true)
-    );
+    // Responsive tactile hit-areas aligned pixel-accurately to all 6 HUD controls
+    const minusPos = this.hudPos(212, 248);
+    const plusPos = this.hudPos(417, 248);
+    const menuPos = this.hudPos(534, 240);
+
+    this.createHudHitButton(hudLayer, turboPos.x, turboPos.y, 34, () => this.toggleTurbo());
+    this.createHudHitButton(hudLayer, minusPos.x, minusPos.y, 32, () => this.changeBet(-1));
+    this.createHudHitButton(hudLayer, spinPos.x, spinPos.y, 50, () => this.handleSpinPress());
+    this.createHudHitButton(hudLayer, plusPos.x, plusPos.y, 32, () => this.changeBet(1));
+    this.createHudHitButton(hudLayer, autoPos.x, autoPos.y, 34, () => this.toggleAuto());
+    this.createHudHitButton(hudLayer, menuPos.x, menuPos.y, 32, () => this.togglePaytable(true));
 
     // Top-right 44x44px SOM / MUDO button
     this.buildTopRightSoundButton(hudLayer);
@@ -742,8 +810,33 @@ export class FortuneTigerEngine {
     const hit = new Graphics();
     hit.circle(0, 0, radius).fill({ color: 0xffffff, alpha: 0.001 });
     hit.position.set(x, y);
+    hit.hitArea = new Circle(0, 0, radius);
     hit.eventMode = 'static';
     hit.cursor = 'pointer';
+
+    const feedbackRing = new Graphics();
+    feedbackRing
+      .circle(0, 0, radius - 3)
+      .fill({ color: 0xffd55a, alpha: 0.16 })
+      .stroke({ width: 2, color: 0xffd55a, alpha: 0.8 });
+    feedbackRing.alpha = 0;
+    hit.addChild(feedbackRing);
+
+    hit.on('pointerover', () => {
+      feedbackRing.alpha = 0.45;
+    });
+    hit.on('pointerdown', () => {
+      feedbackRing.alpha = 1;
+    });
+    hit.on('pointerup', () => {
+      feedbackRing.alpha = 0.35;
+    });
+    hit.on('pointerupoutside', () => {
+      feedbackRing.alpha = 0;
+    });
+    hit.on('pointerout', () => {
+      feedbackRing.alpha = 0;
+    });
     hit.on('pointertap', onTap);
     layer.addChild(hit);
   }
@@ -1056,7 +1149,7 @@ export class FortuneTigerEngine {
   private redrawModeRings(): void {
     this.turboRingGfx.clear();
     if (this.turboMode) {
-      this.turboRingGfx.circle(0, 0, 26 * this.hudScale).stroke({
+      this.turboRingGfx.circle(0, 0, 22 * this.hudScale).stroke({
         width: 3,
         color: 0x34d399,
         alpha: 0.96,
@@ -1065,7 +1158,7 @@ export class FortuneTigerEngine {
 
     this.autoRingGfx.clear();
     if (this.autoMode) {
-      this.autoRingGfx.circle(0, 0, 26 * this.hudScale).stroke({
+      this.autoRingGfx.circle(0, 0, 22 * this.hudScale).stroke({
         width: 3,
         color: 0x34d399,
         alpha: 0.96,
@@ -1140,8 +1233,8 @@ export class FortuneTigerEngine {
   }
 
   private spawnColumnLandingSparks(colIndex: number): void {
-    const startX = this.gridCenterX - this.gridWinW / 2;
-    const bottomY = this.gridCenterY + this.gridWinH / 2 - 12;
+    const startX = this.reelCenterX - this.gridWinW / 2;
+    const bottomY = this.reelCenterY + this.gridWinH / 2 - 12;
     const colCenterX = startX + (colIndex + 0.5) * this.colWidth;
     this.spawnSparks(colCenterX, bottomY, 5, 4.2);
   }
@@ -1403,7 +1496,7 @@ export class FortuneTigerEngine {
     this.sound.playFeatureTrigger();
     this.tigerRig?.setMode('bonus10x');
     this.shakeIntensity = 6.5;
-    this.spawnSparks(this.gridCenterX, this.gridCenterY - 40, 18, 6.2);
+    this.spawnSparks(this.reelCenterX, this.reelCenterY - 30, 18, 6.2);
     this.showFeatureEmblem(targetSymbol);
     this.setMarquee('TIGRE DA SORTE ATIVADO!');
 
@@ -1487,8 +1580,8 @@ export class FortuneTigerEngine {
     this.stickySpritesLayer.removeChildren().forEach((c) => c.destroy());
     this.stickyFramesGfx.clear();
 
-    const startX = this.gridCenterX - this.gridWinW / 2;
-    const startY = this.gridCenterY - this.gridWinH / 2;
+    const startX = this.reelCenterX - this.gridWinW / 2;
+    const startY = this.reelCenterY - this.gridWinH / 2;
 
     for (let c = 0; c < 3; c++) {
       for (let r = 0; r < 3; r++) {
@@ -1620,8 +1713,8 @@ export class FortuneTigerEngine {
     this.paylinesGfx.clear();
     if (this.activeWinningLines.length === 0) return;
 
-    const startX = this.gridCenterX - this.gridWinW / 2;
-    const startY = this.gridCenterY - this.gridWinH / 2;
+    const startX = this.reelCenterX - this.gridWinW / 2;
+    const startY = this.reelCenterY - this.gridWinH / 2;
 
     // 1. Pulse winning symbols scale (±8.5%)
     const pulseScale = 1 + Math.sin(t * 7.2) * 0.085;
@@ -1689,7 +1782,7 @@ export class FortuneTigerEngine {
     const frameFactor = Math.min(2.5, deltaMS / 16.6667);
     this.elapsedTime += deltaMS * 0.001;
 
-    // 1. 20 floating golden embers
+    // 1. 20 floating golden embers + full-viewport embers
     for (const ember of this.embers) {
       ember.gfx.y -= ember.speedY * deltaMS;
       ember.gfx.x += Math.sin(this.elapsedTime * 1.6 + ember.phase) * ember.driftX * deltaMS;
@@ -1698,6 +1791,16 @@ export class FortuneTigerEngine {
       }
       if (ember.gfx.x < -12) ember.gfx.x = DESIGN_WIDTH + 12;
       else if (ember.gfx.x > DESIGN_WIDTH + 12) ember.gfx.x = -12;
+    }
+
+    for (const ember of this.viewportEmbers) {
+      ember.gfx.y -= ember.speedY * deltaMS;
+      ember.gfx.x += Math.sin(this.elapsedTime * 1.4 + ember.phase) * ember.driftX * deltaMS;
+      if (ember.gfx.y < -16) {
+        ember.gfx.y = this.viewportH + 16;
+      }
+      if (ember.gfx.x < -16) ember.gfx.x = this.viewportW + 16;
+      else if (ember.gfx.x > this.viewportW + 16) ember.gfx.x = -16;
     }
 
     // 2. Mascot MeshPlane skeletal rig
@@ -1716,8 +1819,8 @@ export class FortuneTigerEngine {
     // 5. Suspense amber/gold pulsing highlight around Column 3
     if (this.suspenseActive) {
       this.suspenseFrameGfx.clear();
-      const startX = this.gridCenterX - this.gridWinW / 2;
-      const startY = this.gridCenterY - this.gridWinH / 2;
+      const startX = this.reelCenterX - this.gridWinW / 2;
+      const startY = this.reelCenterY - this.gridWinH / 2;
       const col3X = startX + 2 * this.colWidth;
       const pulse = 0.55 + 0.45 * Math.sin(this.elapsedTime * 18);
       this.suspenseFrameGfx

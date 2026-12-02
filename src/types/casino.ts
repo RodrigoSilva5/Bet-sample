@@ -18,6 +18,7 @@ export interface PlayerState {
   email?: string;
   avatarUrl: string;
   cpfMasked: string;
+  phoneDigits?: string;
   pixKey?: string;
   realBalanceCents: number;
   bonusBalanceCents: number;
@@ -50,6 +51,7 @@ export interface UserAccount {
   email: string;
   cpfDigits: string;
   cpfMasked: string;
+  phoneDigits?: string;
   pixKey: string;
   passwordHash: string;
   avatarUrl: string;

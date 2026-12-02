@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { sound } from '../utils/audio';
-import { formatCPFInput, loginAccount, registerAccount } from '../services/authStorage';
+import { formatCPFInput, formatPhoneInput, loginAccount, registerAccount } from '../services/authStorage';
 import { formatBRL } from '../utils/provablyFair';
 import { LedgerTransaction, PlayerState, UserAccount } from '../types/casino';
 
@@ -34,6 +34,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regCpf, setRegCpf] = useState('');
+  const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(true);
 
@@ -83,6 +84,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       name: regName,
       email: regEmail,
       cpf: regCpf,
+      phone: regPhone,
       password: regPassword,
       guestSeed,
     });
@@ -274,7 +276,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
                 <label className="font-space text-[11px] text-on-surface-variant font-semibold">
-                  CPF (Chave PIX)
+                  CPF (Titular PIX)
                 </label>
                 <input
                   type="text"
@@ -289,27 +291,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <div className="flex flex-col gap-1">
                 <label className="font-space text-[11px] text-on-surface-variant font-semibold">
-                  Senha
+                  Telefone / WhatsApp
                 </label>
-                <div className="relative flex items-center">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="Mín. 6 dígitos"
-                    autoComplete="new-password"
-                    className="w-full h-11 pl-3 pr-9 rounded-xl bg-surface-container-lowest text-on-surface font-space text-[13px] border border-outline-variant focus:border-secondary-container focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 text-on-surface-variant hover:text-secondary cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {showPassword ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={regPhone}
+                  onChange={(e) => setRegPhone(formatPhoneInput(e.target.value))}
+                  placeholder="(11) 99999-9999"
+                  autoComplete="tel"
+                  maxLength={15}
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-lowest text-on-surface font-space text-[13px] border border-outline-variant focus:border-secondary-container focus:outline-none tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label className="font-space text-[11px] text-on-surface-variant font-semibold">
+                Senha
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="Mín. 6 dígitos"
+                  autoComplete="new-password"
+                  className="w-full h-11 pl-3.5 pr-9 rounded-xl bg-surface-container-lowest text-on-surface font-space text-[13px] border border-outline-variant focus:border-secondary-container focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2.5 text-on-surface-variant hover:text-secondary cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]">
+                    {showPassword ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
               </div>
             </div>
 
