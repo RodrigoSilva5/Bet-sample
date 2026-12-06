@@ -157,11 +157,31 @@ export class SoundEngine {
     this.playTone(base * 1.5, 0.28, 'sine', 0.1, 0.12);
   }
 
+  public playLdwWin(): void {
+    // Mecânica B (LDW / LOW_WIN): arpejo ascendente envolvente para hits abaixo da aposta
+    const notes = [440.0, 554.37, 659.25, 880.0];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.14, 'triangle', 0.085, idx * 0.055, n * 1.03);
+    });
+  }
+
+  public playMysteryReveal(): void {
+    // Efeito sonoro cintilante ao abrir a Carta Misteriosa
+    this.playTone(392.0, 0.18, 'sine', 0.08, 0, 587.33);
+    this.playTone(587.33, 0.2, 'triangle', 0.09, 0.09, 880.0);
+    this.playTone(1046.5, 0.34, 'sine', 0.1, 0.18);
+  }
+
   public playWinFanfare(tier: WinTier): void {
+    if (tier === 'LDW') {
+      this.playLdwWin();
+      return;
+    }
+
     const bigNotes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
     const normalNotes = [523.25, 659.25, 783.99, 1046.5];
     const notes =
-      tier === 'BIG' || tier === 'MEGA' || tier === 'SUPER' || tier === 'FULL_SCREEN'
+      tier === 'BIG_WIN' || tier === 'MEGA_WIN' || tier === 'FULL_SCREEN'
         ? bigNotes
         : normalNotes;
 

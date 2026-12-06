@@ -24,8 +24,6 @@ export interface PlayerState {
   bonusBalanceCents: number;
   soundEnabled: boolean;
   kycApproved: boolean;
-  dailyDepositLimitCents: number;
-  dailyDepositedCents: number;
   rolloverWageredCents?: number;
   rolloverTargetCents?: number;
   firstDepositClaimed?: boolean;

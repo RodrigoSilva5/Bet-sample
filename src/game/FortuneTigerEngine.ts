@@ -32,6 +32,8 @@ import { TigerSkeletonRig } from './TigerSkeletonRig';
 import {
   FortuneTigerEngineOptions,
   Matrix3x3,
+  MysteryRevealInfo,
+  SlotEngineState,
   SpinApiResponse,
   SymbolId,
   WinningLineInfo,
@@ -167,6 +169,7 @@ export class FortuneTigerEngine {
   private betIndex: number;
   private turboMode = false;
   private autoMode = false;
+  private engineState: SlotEngineState = 'IDLE';
   private isSpinning = false;
   private paytableOpen = false;
   private elapsedTime = 0;
@@ -598,7 +601,9 @@ export class FortuneTigerEngine {
     parentLayer.addChild(this.featureEmblemContainer);
   }
 
-  private showFeatureEmblem(targetSymbol: Exclude<SymbolId, 'WILD' | 'BLANK'>): void {
+  private showFeatureEmblem(
+    targetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'>
+  ): void {
     this.featureSymbolIconContainer.removeChildren().forEach((c) => c.destroy());
     const icon = createSymbolNode(targetSymbol, this.textures, 44, 44);
     icon.scale.set(0.85);
@@ -1001,15 +1006,15 @@ export class FortuneTigerEngine {
     audioTitle.position.set(cardX + 24, cardY + 86);
     this.paytableModalContainer.addChild(audioTitle);
 
-    // 7 symbols arranged in 2 neat columns
+    // 8 symbols (including Carta Misteriosa) arranged cleanly in 2 neat columns x 4 rows
     const symbols = Object.values(SYMBOL_DEFS);
     symbols.forEach((def, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const boxW = 208;
-      const boxH = 88;
+      const boxH = 78;
       const bx = cardX + 22 + col * (boxW + 16);
-      const by = cardY + 124 + row * (boxH + 10);
+      const by = cardY + 124 + row * (boxH + 8);
 
       const cellBox = new Graphics();
       cellBox
@@ -1018,33 +1023,35 @@ export class FortuneTigerEngine {
         .stroke({ width: 1, color: 0xfbbf24, alpha: 0.38 });
       this.paytableModalContainer.addChild(cellBox);
 
-      const iconNode = createSymbolNode(def.id, this.textures, 84, 84);
-      iconNode.scale.set(0.76);
-      iconNode.position.set(bx + 42, by + boxH / 2);
+      const iconNode = createSymbolNode(def.id, this.textures, 76, 76);
+      iconNode.scale.set(0.72);
+      iconNode.position.set(bx + 38, by + boxH / 2);
       this.paytableModalContainer.addChild(iconNode);
 
       const nameText = new Text({
         text: def.name,
         style: {
           fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 13,
+          fontSize: 12.5,
           fontWeight: '700',
           fill: 0xffffff,
         },
       });
-      nameText.position.set(bx + 82, by + 20);
+      nameText.position.set(bx + 76, by + 17);
       this.paytableModalContainer.addChild(nameText);
 
+      const payLabel =
+        def.id === 'MYSTERY_CARD' ? 'Revela até 10x' : `${def.payout}x linha`;
       const payText = new Text({
-        text: `${def.payout}x linha`,
+        text: payLabel,
         style: {
           fontFamily: 'Cinzel, serif',
-          fontSize: 15.5,
+          fontSize: 14.5,
           fontWeight: '800',
           fill: 0xffd55a,
         },
       });
-      payText.position.set(bx + 82, by + 44);
+      payText.position.set(bx + 76, by + 40);
       this.paytableModalContainer.addChild(payText);
     });
 
@@ -1309,7 +1316,15 @@ export class FortuneTigerEngine {
   }
 
   private async handleSpinPress(): Promise<void> {
-    if (this.paytableOpen || this.isSpinning || this.rollup.active || this.destroyed) return;
+    if (
+      this.paytableOpen ||
+      this.engineState !== 'IDLE' ||
+      this.isSpinning ||
+      this.rollup.active ||
+      this.destroyed
+    ) {
+      return;
+    }
 
     const betCents = BET_LEVELS_CENTS[this.betIndex];
     if (this.balanceCents < betCents) {
@@ -1320,6 +1335,7 @@ export class FortuneTigerEngine {
       return;
     }
 
+    this.engineState = 'SPINNING';
     this.isSpinning = true;
     this.clearWinningHighlights();
     this.clearStickyVisuals();
@@ -1330,12 +1346,11 @@ export class FortuneTigerEngine {
     this.tigerRig?.setMode('spin');
 
     this.sound.playSpinStart();
-    this.setMarquee('GIRANDO OS ROLOS...');
+    this.setMarquee(this.turboMode ? 'TURBO ATIVO · GIRANDO...' : 'GIRANDO OS ROLOS...');
 
     const balanceBeforeSpin = this.balanceCents;
     this.setBalanceCents(balanceBeforeSpin - betCents);
 
-    // Start all 3 columns with anticipation (-10px over 75ms) -> spinning (31 / 48)
     for (let col = 0; col < 3; col++) {
       this.reelColumns[col].clearLockedRows();
       this.reelColumns[col].startSpin({
@@ -1345,6 +1360,7 @@ export class FortuneTigerEngine {
     }
 
     const spinStartMs = performance.now();
+    const spinCtx = this.options.getSpinContext?.();
 
     let responseData: SpinApiResponse;
     try {
@@ -1354,6 +1370,7 @@ export class FortuneTigerEngine {
         body: JSON.stringify({
           betCents,
           availableBalanceCents: balanceBeforeSpin,
+          ...(spinCtx || {}),
         }),
       });
       responseData = (await res.json()) as SpinApiResponse;
@@ -1364,6 +1381,7 @@ export class FortuneTigerEngine {
       for (let c = 0; c < 3; c++) this.reelColumns[c].haltImmediate();
       this.tigerRig?.setMode('idle');
       this.setBalanceCents(balanceBeforeSpin);
+      this.engineState = 'IDLE';
       this.isSpinning = false;
       this.autoMode = false;
       this.redrawModeRings();
@@ -1380,9 +1398,6 @@ export class FortuneTigerEngine {
       Math.max(0, balanceBeforeSpin - responseData.betCents)
     );
 
-    // Staggered stops using exact configured timings:
-    // Normal: 660ms, +290ms, +290ms (+860ms if suspense)
-    // Turbo:  250ms, +115ms, +115ms (+240ms if suspense)
     const baseStops = this.turboMode
       ? REEL_PHYSICS.turboStopTimesMs
       : REEL_PHYSICS.normalStopTimesMs;
@@ -1396,7 +1411,6 @@ export class FortuneTigerEngine {
     if (this.destroyed) return;
     this.reelColumns[1].stopWithSymbols(responseData.initialMatrix[1]);
 
-    // Check suspense condition between columns 0 and 1 across any of the 5 paylines
     const suspenseTriggered =
       !responseData.tigreDaSorte?.triggered &&
       shouldTriggerSuspense(responseData.initialMatrix[0], responseData.initialMatrix[1]);
@@ -1416,8 +1430,15 @@ export class FortuneTigerEngine {
     if (this.destroyed) return;
 
     this.reelColumns[2].stopWithSymbols(responseData.initialMatrix[2]);
-    await this.wait(this.turboMode ? 150 : 220);
+    this.engineState = 'EVALUATING';
+    await this.wait(this.turboMode ? 100 : 210);
     if (this.destroyed) return;
+
+    // Carta Misteriosa Reveal Sequence
+    if (responseData.mysteryReveal?.triggered && responseData.mysteryReveal.revealedSymbol) {
+      await this.runMysteryCardReveal(responseData.mysteryReveal, responseData.finalMatrix);
+      if (this.destroyed) return;
+    }
 
     // Tigre da Sorte Sticky Respin Sequence
     if (
@@ -1432,12 +1453,16 @@ export class FortuneTigerEngine {
       if (this.destroyed) return;
     }
 
-    // Win & Paylines Resolution
     const winCents = responseData.totalWinCents;
     this.setBalanceCents(responseData.newBalanceCents);
 
-    if (winCents > 0) {
-      const tier = getWinTier(winCents, betCents, responseData.isFullScreenWin);
+    const serverTier = responseData.payout?.win_tier;
+    const tier: WinTier =
+      serverTier || getWinTier(winCents, betCents, responseData.isFullScreenWin);
+    const isWinAnimation = responseData.payout?.is_win_animation ?? winCents > 0;
+
+    if (winCents > 0 && isWinAnimation) {
+      this.engineState = 'CELEBRATING';
       this.activeWinningLines = responseData.winningLines;
       this.winningCellCoords.clear();
       for (const line of responseData.winningLines) {
@@ -1452,15 +1477,17 @@ export class FortuneTigerEngine {
 
       if (responseData.isFullScreenWin) {
         this.shakeIntensity = 9.5;
-        this.setMarquee(`10× FULL SCREEN WIN!! +${formatBrlCurrency(winCents)}`);
-      } else if (tier !== 'NORMAL') {
+        this.setMarquee(`10× TELA CHEIA!! +${formatBrlCurrency(winCents)}`);
+      } else if (tier === 'BIG_WIN' || tier === 'MEGA_WIN') {
         this.shakeIntensity = 5.5;
         this.setMarquee(`${getWinTierLabel(tier)}! +${formatBrlCurrency(winCents)}`);
+      } else if (tier === 'LDW') {
+        this.setMarquee(`PRÊMIO NA LINHA +${formatBrlCurrency(winCents)}`);
       } else {
         this.setMarquee(`GANHO DE ${formatBrlCurrency(winCents)}!`);
       }
 
-      if (tier === 'BIG' || tier === 'MEGA' || tier === 'SUPER' || tier === 'FULL_SCREEN') {
+      if (tier === 'BIG_WIN' || tier === 'MEGA_WIN' || tier === 'FULL_SCREEN') {
         await this.runProgressiveWinOverlay(winCents, betCents, responseData.isFullScreenWin);
       } else {
         await this.runHudOnlyRollup(winCents);
@@ -1474,23 +1501,78 @@ export class FortuneTigerEngine {
       this.setMarquee('TENTE NOVAMENTE · BOA SORTE!');
     }
 
+    this.options.onSpinCompleted?.(responseData);
+
+    this.engineState = 'IDLE';
     this.isSpinning = false;
     if (!this.autoMode && winCents === 0) {
       this.tigerRig?.setMode('idle');
     }
 
     if (this.autoMode && !this.destroyed) {
-      const nextDelay = winCents > 0 ? 1050 : 420;
+      const nextDelay = winCents > 0 ? (this.turboMode ? 420 : 950) : this.turboMode ? 240 : 420;
       this.scheduleTimer(() => {
-        if (this.autoMode && !this.isSpinning && !this.rollup.active && !this.destroyed) {
+        if (
+          this.autoMode &&
+          this.engineState === 'IDLE' &&
+          !this.isSpinning &&
+          !this.rollup.active &&
+          !this.destroyed
+        ) {
           this.handleSpinPress();
         }
       }, nextDelay);
     }
   }
 
+  private async runMysteryCardReveal(
+    mystery: MysteryRevealInfo,
+    finalMatrix: Matrix3x3
+  ): Promise<void> {
+    if (!mystery.triggered || !mystery.revealedSymbol) return;
+    this.sound.playMysteryReveal();
+    this.setMarquee(
+      mystery.globalMultiplier === 10
+        ? 'CARTA MISTERIOSA · MULTIPLICADOR 10X!'
+        : 'CARTA MISTERIOSA REVELADA!'
+    );
+
+    const startX = this.reelCenterX - this.gridWinW / 2;
+    const startY = this.reelCenterY - this.gridWinH / 2;
+
+    for (const [c, r] of mystery.cells) {
+      const cx = startX + (c + 0.5) * this.colWidth;
+      const cy = startY + (r + 0.5) * this.rowHeight;
+      this.spawnSparks(cx, cy, 12, 5.2);
+    }
+
+    await this.wait(this.turboMode ? 180 : 420);
+    if (this.destroyed) return;
+
+    for (let c = 0; c < 3; c++) {
+      for (let r = 0; r < 3; r++) {
+        if (
+          mystery.globalMultiplier === 10 ||
+          mystery.cells.some(([mc, mr]) => mc === c && mr === r)
+        ) {
+          this.reelColumns[c]?.replaceCellSymbol(r, finalMatrix[c][r]);
+          const cx = startX + (c + 0.5) * this.colWidth;
+          const cy = startY + (r + 0.5) * this.rowHeight;
+          this.spawnSparks(cx, cy, 8, 4.5);
+        }
+      }
+    }
+
+    await this.wait(this.turboMode ? 140 : 320);
+    for (let c = 0; c < 3; c++) {
+      for (let r = 0; r < 3; r++) {
+        this.reelColumns[c]?.getVisibleCellNode(r)?.scale.set(1, 1);
+      }
+    }
+  }
+
   private async runTigreDaSorteFeature(
-    targetSymbol: Exclude<SymbolId, 'WILD' | 'BLANK'>,
+    targetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'>,
     steps: SpinApiResponse['tigreDaSorte']['steps']
   ): Promise<void> {
     this.sound.playFeatureTrigger();
@@ -1650,12 +1732,10 @@ export class FortuneTigerEngine {
 
     const finalTier = getWinTier(targetCents, betCents, isFullScreenWin);
     const baseDur =
-      finalTier === 'FULL_SCREEN' || finalTier === 'SUPER'
-        ? 2600
-        : finalTier === 'MEGA'
-          ? 2000
-          : 1450;
-    const durationMs = this.turboMode ? Math.round(baseDur * 0.52) : baseDur;
+      finalTier === 'FULL_SCREEN' || finalTier === 'MEGA_WIN'
+        ? 2200
+        : 1450;
+    const durationMs = this.turboMode ? Math.round(baseDur * 0.45) : baseDur;
 
     return new Promise((resolve) => {
       this.rollup = {
@@ -1667,7 +1747,7 @@ export class FortuneTigerEngine {
         betCents,
         isFullScreenWin,
         lastTickSoundMs: 0,
-        currentTier: 'BIG',
+        currentTier: 'BIG_WIN',
         coinSpawnAccumMs: 0,
         doneResolver: () => {
           this.scheduleTimer(() => {
@@ -1676,7 +1756,7 @@ export class FortuneTigerEngine {
               this.tigerRig?.setMode('idle');
             }
             resolve();
-          }, this.turboMode ? 320 : 680);
+          }, this.turboMode ? 280 : 620);
         },
       };
     });
@@ -1857,12 +1937,17 @@ export class FortuneTigerEngine {
           this.rollup.betCents,
           this.rollup.isFullScreenWin && rawProgress >= 0.85
         );
-        if (liveTier !== 'NONE' && liveTier !== 'NORMAL' && liveTier !== this.rollup.currentTier) {
+        if (
+          liveTier !== 'NONE' &&
+          liveTier !== 'LDW' &&
+          liveTier !== 'NORMAL' &&
+          liveTier !== this.rollup.currentTier
+        ) {
           this.rollup.currentTier = liveTier;
           this.winTierText.text = getWinTierLabel(liveTier);
           this.winTierText.scale.set(1.25);
           const tierIdx =
-            liveTier === 'FULL_SCREEN' ? 3 : liveTier === 'SUPER' ? 2 : liveTier === 'MEGA' ? 1 : 0;
+            liveTier === 'FULL_SCREEN' ? 2 : liveTier === 'MEGA_WIN' ? 1 : 0;
           this.sound.playTierUp(tierIdx);
           this.shakeIntensity = Math.max(this.shakeIntensity, 4.5 + tierIdx * 1.5);
         } else {

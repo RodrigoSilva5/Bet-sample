@@ -16,8 +16,8 @@ interface HomeLobbyProps {
   onOpenDeposit: () => void;
   onOpenAuth: () => void;
   onClaimWarmupDay: () => void;
-  onOpenResponsibleGaming: () => void;
   onOpenInstall: () => void;
+  onOpenHiddenAudit?: () => void;
 }
 
 const WINNERS = [
@@ -83,7 +83,7 @@ const LOBBY_GAMES: LobbyGameCard[] = [
   },
   {
     id: 'fortune-tiger',
-    title: 'Vortex Reels 3x3',
+    title: '89R Reels 3x3',
     provider: 'Slots Clássicas',
     highlight: '5 Linhas · Carta Wild 10x',
     category: 'slots',
@@ -117,13 +117,29 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   onOpenDeposit,
   onOpenAuth,
   onClaimWarmupDay,
-  onOpenResponsibleGaming,
   onOpenInstall,
+  onOpenHiddenAudit,
 }) => {
   const [activeCategory, setActiveCategory] = useState<'all' | 'slots' | 'crash' | 'instant'>('all');
   const [winnerIdx, setWinnerIdx] = useState(0);
   const [tickerFading, setTickerFading] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const hiddenTapRef = React.useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
+
+  const handleSubtleAuditTap = () => {
+    if (!onOpenHiddenAudit) return;
+    const now = Date.now();
+    if (now - hiddenTapRef.current.lastTap > 1400) {
+      hiddenTapRef.current.count = 1;
+    } else {
+      hiddenTapRef.current.count += 1;
+    }
+    hiddenTapRef.current.lastTap = now;
+    if (hiddenTapRef.current.count >= 3) {
+      hiddenTapRef.current.count = 0;
+      onOpenHiddenAudit();
+    }
+  };
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -159,7 +175,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           {!failedImages['hero'] ? (
             <img
               src={heroBannerImg}
-              alt="Cassino Online Vortex Bet"
+              alt="Cassino Online 89R"
               referrerPolicy="no-referrer"
               onError={() => setFailedImages((prev) => ({ ...prev, hero: true }))}
               className="absolute inset-0 w-full h-full object-cover object-right opacity-85"
@@ -403,7 +419,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
         </div>
       </section>
 
-      {/* 6. RODAPÉ DE CONFIANÇA & JOGO RESPONSÁVEL */}
+      {/* 6. RODAPÉ DE CONFIANÇA */}
       <footer className="w-full pt-4 pb-4 flex flex-col items-center text-center gap-2 text-on-surface-variant text-[12px] font-space border-t border-outline-variant/60">
         <div className="flex flex-wrap items-center justify-center gap-3 text-on-surface font-semibold">
           <span className="flex items-center gap-1">
@@ -411,26 +427,16 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             SSL Seguro
           </span>
           <span aria-hidden="true">·</span>
-          <span className="flex items-center gap-1">
+          <span
+            onClick={handleSubtleAuditTap}
+            className="flex items-center gap-1 select-none"
+          >
             <span className="material-symbols-outlined text-[15px] text-secondary">verified</span>
             Jogo Justo (RNG Auditável)
           </span>
           <span aria-hidden="true">·</span>
-          <span>+18 Jogo Responsável</span>
+          <span>+18</span>
         </div>
-        <p className="max-w-md text-[11px] text-outline leading-relaxed">
-          Aposta não é investimento. Jogue com moderação e apenas valores que cabem no seu orçamento. Precisa de apoio? Ligue 188 (CVV).
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            sound.playClick();
-            onOpenResponsibleGaming();
-          }}
-          className="text-secondary hover:underline font-semibold cursor-pointer text-[12px]"
-        >
-          Limites de Depósito & Autoexclusão
-        </button>
       </footer>
     </div>
   );

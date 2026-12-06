@@ -37,17 +37,15 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
       <div onClick={onClose} className="fixed inset-0 bg-surface-container-lowest/80 backdrop-blur-md"></div>
 
       <div className="relative z-10 w-full max-w-sm rounded-[28px] bg-surface-container/95 backdrop-blur-2xl p-5 shadow-[0_24px_48px_rgba(0,0,0,0.85)] border border-surface-container-highest/60 flex flex-col gap-3.5 text-center items-center">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-primary-container via-primary-fixed-dim to-secondary-container p-0.5 shadow-[0_0_24px_rgba(225,29,72,0.4)] flex items-center justify-center -mt-2">
-          <div className="w-full h-full rounded-[14px] bg-surface-container-lowest flex items-center justify-center">
-            <span className="material-symbols-outlined text-primary-container text-[36px]">
-              cyclone
-            </span>
-          </div>
-        </div>
+        <img
+          src="/assets/aistudio/IMG-20261205-WA0088_19867343.jpg"
+          alt="Logo 89R"
+          className="w-16 h-16 rounded-2xl object-cover border border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.35)] -mt-2"
+        />
 
         <div className="flex flex-col">
           <h2 className="font-sora text-[18px] font-extrabold text-on-surface">
-            Instalar Vortex Casino
+            Instalar 89R
           </h2>
           <span className="text-[12px] font-space text-primary font-medium mt-0.5">
             Aplicativo Nativo na Tela Inicial
@@ -55,7 +53,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
         </div>
 
         <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
-          Instale o Vortex Casino diretamente no seu celular ou computador para jogar em tela cheia, com respostas ultra-rápidas e acesso instantâneo com um toque.
+          Instale o 89R diretamente no seu celular ou computador para jogar em tela cheia, com respostas ultra-rápidas e acesso instantâneo com um toque.
         </p>
 
         <div className="grid grid-cols-3 gap-2 w-full py-1 text-center">

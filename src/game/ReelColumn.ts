@@ -83,7 +83,7 @@ export class ReelColumn {
   private targetMaxSpeed = REEL_PHYSICS.maxSpeedNormal;
   private overshootRemainingMs = 0;
   private readonly overshootDurationMs = 175;
-  private respinTargetSymbol: Exclude<SymbolId, 'WILD' | 'BLANK'> | null = null;
+  private respinTargetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'> | null = null;
   private lockedRows: [boolean, boolean, boolean] = [false, false, false];
   private pendingSymbols: [SymbolId, SymbolId, SymbolId] | null = null;
 
@@ -141,7 +141,7 @@ export class ReelColumn {
     turbo: boolean;
     suspense?: boolean;
     skipAnticipation?: boolean;
-    respinTargetSymbol?: Exclude<SymbolId, 'WILD' | 'BLANK'> | null;
+    respinTargetSymbol?: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'> | null;
   }): void {
     this.pendingSymbols = null;
     this.phaseElapsedMs = 0;
@@ -210,6 +210,13 @@ export class ReelColumn {
 
   public getVisibleCellNode(row: number): Container | undefined {
     return this.cellNodes[row];
+  }
+
+  public replaceCellSymbol(row: number, symbolId: SymbolId): void {
+    const cell = this.cellNodes[row];
+    if (!cell) return;
+    this.replaceNodeSymbol(cell, symbolId);
+    cell.scale.set(1.18, 1.18);
   }
 
   private applySymbolsImmediate(symbols: [SymbolId, SymbolId, SymbolId]): void {

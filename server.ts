@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { handleCheckStatus, handleCreatePix, handlePixHealth, handleWebhook } from './server/panteraPay.ts';
 import { handleFortuneTigerSpin } from './server/fortuneTiger.ts';
+import {
+  handleAuditSessionCheck,
+  handleAuditSetup,
+  handleAuditStatus,
+  handleAuditVerify,
+} from './server/auditAuth.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -57,6 +63,15 @@ async function startServer() {
     const result = handleFortuneTigerSpin({
       betCents: req.body?.betCents,
       availableBalanceCents: req.body?.availableBalanceCents,
+      withdrawableBalanceCents: req.body?.withdrawableBalanceCents,
+      lockedBalanceCents: req.body?.lockedBalanceCents,
+      userId: req.body?.userId,
+      consecutiveLosses: req.body?.consecutiveLosses,
+      sessionNetCents: req.body?.sessionNetCents,
+      spinVelocity: req.body?.spinVelocity,
+      rolloverTargetCents: req.body?.rolloverTargetCents,
+      rolloverCurrentCents: req.body?.rolloverCurrentCents,
+      hasFirstDeposit: req.body?.hasFirstDeposit,
     });
     res.status(result.status).json(result.body);
   };
@@ -77,6 +92,34 @@ async function startServer() {
 
   // Authoritative slot spin endpoint
   app.post('/api/slots/fortune-tiger/spin', fortuneTigerSpinRoute);
+
+  // Restricted KPI & Audit access-key verification endpoints
+  app.get('/api/audit/status', (_req, res) => {
+    const result = handleAuditStatus();
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.post('/api/audit/setup', (req, res) => {
+    const result = handleAuditSetup({ accessKey: req.body?.accessKey });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.post('/api/audit/verify', (req, res) => {
+    const clientIp =
+      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'local';
+    const result = handleAuditVerify({
+      accessKey: req.body?.accessKey,
+      clientIp,
+    });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.get('/api/audit/session', (req, res) => {
+    const result = handleAuditSessionCheck(req.headers.authorization);
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
 
   if (!IS_PROD) {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
@@ -152,7 +195,7 @@ export class ErrorOverlay extends HTMLElement {}
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Vortex Bet server listening on http://0.0.0.0:${PORT}`);
+    console.log(`89R server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

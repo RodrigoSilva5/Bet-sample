@@ -48,13 +48,13 @@ export const Header: React.FC<HeaderProps> = ({
           className="flex items-center gap-2 text-left active:scale-95 transition-transform cursor-pointer whitespace-nowrap shrink-0"
           type="button"
         >
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-primary-fixed-dim via-primary-container to-secondary-container flex items-center justify-center shadow-[0_4px_14px_rgba(225,29,72,0.45)]">
-            <span className="material-symbols-outlined text-on-primary text-[19px] font-bold">
-              casino
-            </span>
-          </div>
-          <span className="font-sora font-extrabold text-[16px] tracking-tight text-on-surface whitespace-nowrap shrink-0">
-            Vortex <span className="text-secondary">Bet</span>
+          <img
+            src="/assets/aistudio/IMG-20261205-WA0088_19867343.jpg"
+            alt="89R"
+            className="w-9 h-9 rounded-lg object-cover border border-amber-400/50 shadow-[0_4px_14px_rgba(245,158,11,0.35)] shrink-0"
+          />
+          <span className="font-sora font-extrabold text-[17px] tracking-tight text-on-surface whitespace-nowrap shrink-0">
+            89<span className="text-secondary">R</span>
           </span>
         </button>
 

@@ -145,8 +145,6 @@ test('7-day streak progression, rollover discount, and bonus withdrawal unlock r
     bonusBalanceCents: 20000,
     soundEnabled: true,
     kycApproved: true,
-    dailyDepositLimitCents: 500000,
-    dailyDepositedCents: 5000,
     rolloverWageredCents: 0,
     rolloverTargetCents: 100000,
     firstDepositClaimed: true,

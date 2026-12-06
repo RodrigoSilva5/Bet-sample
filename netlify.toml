@@ -51,6 +51,26 @@
   to = "/.netlify/functions/fortune-tiger-spin"
   status = 200
 
+[[redirects]]
+  from = "/api/audit/status"
+  to = "/.netlify/functions/audit-auth?action=status"
+  status = 200
+
+[[redirects]]
+  from = "/api/audit/setup"
+  to = "/.netlify/functions/audit-auth?action=setup"
+  status = 200
+
+[[redirects]]
+  from = "/api/audit/verify"
+  to = "/.netlify/functions/audit-auth?action=verify"
+  status = 200
+
+[[redirects]]
+  from = "/api/audit/session"
+  to = "/.netlify/functions/audit-auth?action=session"
+  status = 200
+
 # Redirecionamento SPA: Permite que qualquer rota do app seja processada pelo index.html sem erro 404
 [[redirects]]
   from = "/*"

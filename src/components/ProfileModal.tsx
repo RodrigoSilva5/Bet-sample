@@ -11,7 +11,6 @@ interface ProfileModalProps {
   player: PlayerState;
   transactions: LedgerTransaction[];
   onUpdateProfile: (updates: Partial<PlayerState>) => void;
-  onOpenResponsibleGaming: () => void;
   onLogout: () => void;
   onNotifyToast: (title: string, message: string, type?: 'success' | 'info' | 'warning') => void;
 }
@@ -23,7 +22,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   player,
   transactions,
   onUpdateProfile,
-  onOpenResponsibleGaming,
   onLogout,
   onNotifyToast,
 }) => {
@@ -266,28 +264,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           )}
         </div>
 
-        {/* Footer Actions: Limits & Logout */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              sound.playClick();
-              onClose();
-              onOpenResponsibleGaming();
-            }}
-            className="h-10 rounded-xl bg-surface-container-high/80 text-on-surface font-space text-[11px] font-bold flex items-center justify-center gap-1.5 hover:bg-surface-bright cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px] text-tertiary-fixed">shield</span>
-            <span>Meus Limites</span>
-          </button>
-
+        {/* Footer Action: Logout */}
+        <div className="pt-1">
           <button
             type="button"
             onClick={() => {
               sound.playClick();
               onLogout();
             }}
-            className="h-10 rounded-xl bg-error-container/30 border border-error/30 text-error font-space text-[11px] font-bold flex items-center justify-center gap-1.5 hover:bg-error-container/50 cursor-pointer"
+            className="w-full h-10 rounded-xl bg-error-container/30 border border-error/30 text-error font-space text-[11px] font-bold flex items-center justify-center gap-1.5 hover:bg-error-container/50 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[16px]">logout</span>
             <span>Sair da Conta</span>

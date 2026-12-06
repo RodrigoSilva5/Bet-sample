@@ -59,8 +59,6 @@ export const GUEST_PLAYER_STATE: PlayerState = {
   bonusBalanceCents: 5000, // R$ 50,00 Bônus inicial de Boas-Vindas
   soundEnabled: true,
   kycApproved: false,
-  dailyDepositLimitCents: 500000,
-  dailyDepositedCents: 0,
   rolloverWageredCents: 0,
   rolloverTargetCents: 25000, // 5x rollover transparente sobre o bônus inicial
   firstDepositClaimed: false,
@@ -311,8 +309,6 @@ export function registerAccount(params: {
     bonusBalanceCents: seededBonus,
     soundEnabled: params.guestSeed?.playerState.soundEnabled ?? true,
     kycApproved: true,
-    dailyDepositLimitCents: 500000,
-    dailyDepositedCents: 0,
     rolloverWageredCents: seededWagered,
     rolloverTargetCents: seededTarget,
     firstDepositClaimed: false,

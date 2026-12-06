@@ -30,7 +30,12 @@ interface DepositModalProps {
     cpfDigits: string;
     phoneDigits: string;
   }) => void;
-  onConfirmDeposit: (amountCents: number) => void;
+  onPendingPixCreated?: (pending: {
+    transactionId: string;
+    amountCents: number;
+    expiresAt?: string;
+  }) => void;
+  onConfirmDeposit: (amountCents: number, transactionId?: string) => void;
   onCopyPixToast?: (copiedOk: boolean) => void;
 }
 
@@ -44,6 +49,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   playerEmail,
   phoneDigits,
   onUpdatePayerDetails,
+  onPendingPixCreated,
   onConfirmDeposit,
   onCopyPixToast,
 }) => {
@@ -147,30 +153,52 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     return () => clearInterval(timer);
   }, [currentStep]);
 
-  // Real-time automatic polling strictly checking gateway transaction status every 3s
+  // Real-time automatic polling strictly checking gateway transaction status every 3s + on return from bank app
   useEffect(() => {
     if (currentStep !== 'qrcode' || !transactionId) return;
 
     let localCount = 0;
     let active = true;
-    pollIntervalRef.current = window.setInterval(async () => {
+    let inFlight = false;
+
+    const verifyNow = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
       localCount++;
       setPollCount(localCount);
-
-      const statusResult = await checkPixStatus(transactionId);
-      if (active && statusResult.isPaid) {
-        handlePaymentSuccess(statusResult.redirectUrl);
-      } else if (active && statusResult.isFailed) {
-        setVerifyFeedback('Esta cobrança PIX expirou ou foi cancelada. Gere um novo QR Code para depositar.');
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
+      try {
+        const statusResult = await checkPixStatus(transactionId);
+        if (!active) return;
+        if (statusResult.isPaid) {
+          handlePaymentSuccess(statusResult.redirectUrl);
+        } else if (statusResult.isFailed) {
+          setVerifyFeedback('Esta cobrança PIX expirou ou foi cancelada. Gere um novo QR Code para depositar.');
+          if (pollIntervalRef.current) {
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
+          }
         }
+      } finally {
+        inFlight = false;
       }
+    };
+
+    pollIntervalRef.current = window.setInterval(() => {
+      void verifyNow();
     }, 3000);
+
+    const handleResumeCheck = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyNow();
+      }
+    };
+    window.addEventListener('focus', handleResumeCheck);
+    document.addEventListener('visibilitychange', handleResumeCheck);
 
     return () => {
       active = false;
+      window.removeEventListener('focus', handleResumeCheck);
+      document.removeEventListener('visibilitychange', handleResumeCheck);
       if (pollIntervalRef.current) {
         clearInterval(pollIntervalRef.current);
         pollIntervalRef.current = null;
@@ -197,14 +225,6 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     }
     if (amountCents > 5000000) {
       setApiError('O valor máximo por depósito PIX é de R$ 50.000,00.');
-      return;
-    }
-    if (player.dailyDepositedCents + amountCents > player.dailyDepositLimitCents) {
-      setApiError(
-        `Este valor ultrapassa seu limite diário configurado (${formatBRL(
-          player.dailyDepositLimitCents
-        )}).`
-      );
       return;
     }
 
@@ -263,6 +283,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
       setTransactionId(response.transactionId);
       setPixData(response.pix);
+      onPendingPixCreated?.({
+        transactionId: response.transactionId,
+        amountCents,
+        expiresAt: response.pix.expiresAt,
+      });
       const parsedExpiry = response.pix.expiresAt ? Date.parse(response.pix.expiresAt) : NaN;
       const computedSecs = Number.isFinite(parsedExpiry)
         ? Math.max(60, Math.min(3600, Math.round((parsedExpiry - Date.now()) / 1000)))
@@ -319,7 +344,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     }
     sound.playWin();
     setCurrentStep('confirmed');
-    onConfirmDeposit(amountCents);
+    onConfirmDeposit(amountCents, transactionId || undefined);
 
     if (redirectUrl) {
       setTimeout(() => {

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PlayerState } from '../types/casino';
 import { FortuneTigerEngine } from '../game/FortuneTigerEngine';
+import { SpinApiResponse, SpinContextSnapshot } from '../game/types';
 
 interface SlotGameProps {
   player: PlayerState;
+  getSpinContext?: () => SpinContextSnapshot;
+  onSpinCompleted?: (response: SpinApiResponse) => void;
   onUpdateBalance: (
     newBalanceCents: number,
     logItem?: { type: 'bet' | 'win'; amountCents: number; game: string }
@@ -15,6 +18,8 @@ interface SlotGameProps {
 
 export const SlotGame: React.FC<SlotGameProps> = ({
   player,
+  getSpinContext,
+  onSpinCompleted,
   onUpdateBalance,
   onRequireDeposit,
   onToggleSound,
@@ -27,6 +32,12 @@ export const SlotGame: React.FC<SlotGameProps> = ({
   // Keep latest callbacks & player state accessible inside PixiJS without re-initializing WebGL
   const balanceRef = useRef<number>(player.realBalanceCents);
   balanceRef.current = player.realBalanceCents;
+
+  const spinContextRef = useRef(getSpinContext);
+  spinContextRef.current = getSpinContext;
+
+  const spinCompletedRef = useRef(onSpinCompleted);
+  spinCompletedRef.current = onSpinCompleted;
 
   const updateBalanceRef = useRef(onUpdateBalance);
   updateBalanceRef.current = onUpdateBalance;
@@ -51,6 +62,21 @@ export const SlotGame: React.FC<SlotGameProps> = ({
       initialBalanceCents: balanceRef.current,
       initialBetCents: 1000,
       soundEnabled: player.soundEnabled,
+      getSpinContext: () =>
+        spinContextRef.current?.() ?? {
+          userId: 'guest',
+          consecutiveLosses: 0,
+          sessionNetCents: 0,
+          spinVelocity: 0,
+          rolloverTargetCents: 0,
+          rolloverCurrentCents: 0,
+          withdrawableBalanceCents: balanceRef.current,
+          lockedBalanceCents: 0,
+          hasFirstDeposit: false,
+        },
+      onSpinCompleted: (response) => {
+        spinCompletedRef.current?.(response);
+      },
       onBetCommitted: (betCents, balanceAfterBetCents) => {
         updateBalanceRef.current(balanceAfterBetCents, {
           type: 'bet',

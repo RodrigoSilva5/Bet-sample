@@ -11,6 +11,8 @@ export const ASSET_URLS = {
   envelope: '/assets/images/symbol_envelope_1795816023730_77126cf8.jpg',
   firecracker: '/assets/images/symbol_firecracker_1795816023676_bcfb54b1.jpg',
   orange: '/assets/images/symbol_orange_1795816025203_c666c925.jpg',
+  // User-attached Mystery Card asset
+  mysteryCard: '/assets/aistudio/1796503450286_a7a03750.jpg',
 
   // 8 Transparent PNG sprites served from public/assets/aistudio/
   pagodaStage: '/assets/aistudio/1000369606-removebg-preview_e2c0c891_e2c0c891.png',
@@ -27,7 +29,7 @@ export interface SymbolDefinition {
   id: Exclude<SymbolId, 'BLANK'>;
   name: string;
   assetKey: keyof typeof ASSET_URLS;
-  payout: number;
+  payout: number; // Multiplicador da aposta por linha (0.4x..50x) ou especial (10x)
   isJpgTile: boolean;
   accentColor: number;
 }
@@ -37,7 +39,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'WILD',
     name: 'Tigre Wild',
     assetKey: 'wild',
-    payout: 250,
+    payout: 50,
     isJpgTile: false,
     accentColor: 0xffd55a,
   },
@@ -45,7 +47,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'INGOT',
     name: 'Lingote de Ouro',
     assetKey: 'ingot',
-    payout: 100,
+    payout: 20,
     isJpgTile: false,
     accentColor: 0xfbbf24,
   },
@@ -53,7 +55,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'RUYI',
     name: 'Ruyi de Jade',
     assetKey: 'ruyi',
-    payout: 25,
+    payout: 5,
     isJpgTile: false,
     accentColor: 0x10b981,
   },
@@ -61,7 +63,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'POUCH',
     name: 'Saco da Fortuna',
     assetKey: 'pouch',
-    payout: 10,
+    payout: 2.5,
     isJpgTile: true,
     accentColor: 0xf59e0b,
   },
@@ -69,7 +71,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'ENVELOPE',
     name: 'Envelope Dourado',
     assetKey: 'envelope',
-    payout: 8,
+    payout: 1.5,
     isJpgTile: true,
     accentColor: 0xef4444,
   },
@@ -77,7 +79,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'FIRECRACKER',
     name: 'Fogos Festivos',
     assetKey: 'firecracker',
-    payout: 5,
+    payout: 0.8,
     isJpgTile: true,
     accentColor: 0xe11d48,
   },
@@ -85,20 +87,29 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     id: 'ORANGE',
     name: 'Tangerina Real',
     assetKey: 'orange',
-    payout: 3,
+    payout: 0.4,
     isJpgTile: true,
     accentColor: 0xf97316,
+  },
+  MYSTERY_CARD: {
+    id: 'MYSTERY_CARD',
+    name: 'Carta Misteriosa',
+    assetKey: 'mysteryCard',
+    payout: 10,
+    isJpgTile: true,
+    accentColor: 0xffd55a,
   },
 };
 
 export const SYMBOL_ORDER: Exclude<SymbolId, 'BLANK'>[] = [
-  'WILD',
-  'INGOT',
-  'RUYI',
-  'POUCH',
-  'ENVELOPE',
-  'FIRECRACKER',
   'ORANGE',
+  'FIRECRACKER',
+  'ENVELOPE',
+  'POUCH',
+  'RUYI',
+  'INGOT',
+  'WILD',
+  'MYSTERY_CARD',
 ];
 
 export const BET_LEVELS_CENTS = [200, 400, 1000, 2000, 5000, 10000, 20000, 50000];
@@ -125,18 +136,19 @@ export const REEL_PHYSICS = {
   anticipationMs: 75,
   maxSpeedNormal: 31,
   maxSpeedSuspense: 37,
-  maxSpeedTurbo: 48,
+  maxSpeedTurbo: 52,
   maxStretchY: 1.16,
   overshootBouncePx: 11,
-  normalStopTimesMs: [660, 660 + 290, 660 + 580] as const,
-  turboStopTimesMs: [250, 250 + 115, 250 + 230] as const,
-  suspenseExtraNormalMs: 860,
-  suspenseExtraTurboMs: 240,
+  // Modo normal (~2.5s) vs Modo Turbo (~0.6s) conforme Fase 4
+  normalStopTimesMs: [1200, 1850, 2500] as const,
+  turboStopTimesMs: [240, 420, 600] as const,
+  suspenseExtraNormalMs: 650,
+  suspenseExtraTurboMs: 140,
   suspensePulseMs: 145,
   respinNormalBaseMs: 420,
   respinNormalColMs: 150,
-  respinTurboBaseMs: 230,
-  respinTurboColMs: 85,
+  respinTurboBaseMs: 210,
+  respinTurboColMs: 80,
 };
 
 export function formatBrlCompact(cents: number): string {

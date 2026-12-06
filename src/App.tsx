@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ActiveTab, GameId, PlayerState, LedgerTransaction, UserAccount } from './types/casino';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -10,14 +10,16 @@ import { SlotGame } from './components/SlotGame';
 import { PlinkoGame } from './components/PlinkoGame';
 import { WalletView } from './components/WalletView';
 import { DepositModal } from './components/DepositModal';
-import { ResponsibleGamingModal } from './components/ResponsibleGamingModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import { AuthModal } from './components/AuthModal';
 import { ProfileModal } from './components/ProfileModal';
 import { WelcomeWinModal } from './components/WelcomeWinModal';
+import { AnalyticsAuditModal } from './components/AnalyticsAuditModal';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { formatBRL } from './utils/provablyFair';
 import { sound } from './utils/audio';
+import { checkPixStatus } from './services/panteraPay';
+import { SpinApiResponse, SpinContextSnapshot } from './game/types';
 import {
   getCurrentAccount,
   getGuestTrialState,
@@ -29,10 +31,65 @@ import {
 import {
   claimCurrentMissionDay,
   getDistinctDaysPlayed,
+  getGameRolloverContributionCents,
   getMissionProgress,
   recordBetInStreak,
   REQUIRED_DAYS_FOR_WITHDRAWAL,
 } from './services/warmupService';
+import {
+  computeSpinVelocityPerMin,
+  createInitialTelemetryState,
+  finalizeActiveSessionIfNeeded,
+  loadTelemetryState,
+  recordRolloverCompleted,
+  recordRolloverInitiated,
+  recordSpinTelemetry,
+  saveTelemetryState,
+  TelemetryDashboardState,
+} from './services/telemetryService';
+
+interface PendingPixDeposit {
+  transactionId: string;
+  amountCents: number;
+  createdAt: number;
+  expiresAt?: string;
+}
+
+const PENDING_PIX_TTL_MS = 60 * 60 * 1000;
+
+function readPendingPixDeposits(scopeId: string): PendingPixDeposit[] {
+  try {
+    const raw = window.localStorage.getItem(`vortex_pending_pix_${scopeId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (item): item is PendingPixDeposit =>
+        Boolean(item) &&
+        typeof item.transactionId === 'string' &&
+        item.transactionId.length > 0 &&
+        typeof item.amountCents === 'number' &&
+        item.amountCents > 0 &&
+        typeof item.createdAt === 'number' &&
+        now - item.createdAt < PENDING_PIX_TTL_MS
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingPixDeposits(scopeId: string, list: PendingPixDeposit[]): void {
+  try {
+    if (list.length === 0) {
+      window.localStorage.removeItem(`vortex_pending_pix_${scopeId}`);
+    } else {
+      window.localStorage.setItem(`vortex_pending_pix_${scopeId}`, JSON.stringify(list));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export default function App() {
   // 1. LOCALSTORAGE ACCOUNT SESSION & GUEST TRIAL STATE
@@ -47,6 +104,53 @@ export default function App() {
   });
 
   const isAuthenticated = Boolean(currentAccount);
+  const storageScopeId = currentAccount?.id || 'guest';
+  const playerRef = useRef<PlayerState>(player);
+  playerRef.current = player;
+
+  const [pendingPixDeposits, setPendingPixDeposits] = useState<PendingPixDeposit[]>(() =>
+    readPendingPixDeposits(getCurrentAccount()?.id || 'guest')
+  );
+  const creditedPixIdsRef = useRef<Set<string>>(new Set());
+
+  const [telemetry, setTelemetry] = useState<TelemetryDashboardState>(() =>
+    loadTelemetryState(getCurrentAccount()?.id || 'guest')
+  );
+  const telemetryRef = useRef<TelemetryDashboardState>(telemetry);
+  telemetryRef.current = telemetry;
+
+  // Sync credited transaction IDs from ledger & reload pending PIX list when account switches
+  useEffect(() => {
+    for (const tx of transactions) {
+      if (tx.id.startsWith('pix_')) {
+        creditedPixIdsRef.current.add(tx.id.slice(4));
+      }
+    }
+  }, [transactions]);
+
+  useEffect(() => {
+    setPendingPixDeposits(readPendingPixDeposits(storageScopeId));
+    setTelemetry(loadTelemetryState(storageScopeId));
+  }, [storageScopeId]);
+
+  useEffect(() => {
+    saveTelemetryState(storageScopeId, telemetry);
+  }, [storageScopeId, telemetry]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      const finalized = finalizeActiveSessionIfNeeded(telemetryRef.current, true);
+      saveTelemetryState(storageScopeId, finalized);
+    };
+    window.addEventListener('pagehide', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+    };
+  }, [storageScopeId]);
+
+  useEffect(() => {
+    writePendingPixDeposits(storageScopeId, pendingPixDeposits);
+  }, [storageScopeId, pendingPixDeposits]);
 
   // Persist changes to authenticated account OR guest trial state
   useEffect(() => {
@@ -85,20 +189,32 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
 
   const [depositModalOpen, setDepositModalOpen] = useState<boolean>(false);
-  const [responsibleGamingOpen, setResponsibleGamingOpen] = useState<boolean>(false);
   const [pwaModalOpen, setPwaModalOpen] = useState<boolean>(false);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+  const [analyticsModalOpen, setAnalyticsModalOpen] = useState<boolean>(false);
+  const [auditToken, setAuditToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAnalyticsModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
-  const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<'deposit' | 'limits' | null>(null);
+  const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<'deposit' | null>(null);
 
   const [welcomeWinModal, setWelcomeWinModal] = useState<{
     open: boolean;
     lastWinCents: number;
   }>({ open: false, lastWinCents: 0 });
 
-  const openAuth = (mode: 'login' | 'register', pending: 'deposit' | 'limits' | null = null) => {
+  const openAuth = (mode: 'login' | 'register', pending: 'deposit' | null = null) => {
     setAuthMode(mode);
     setPendingActionAfterAuth(pending);
     setAuthModalOpen(true);
@@ -124,8 +240,6 @@ export default function App() {
 
     if (pendingActionAfterAuth === 'deposit') {
       setTimeout(() => setDepositModalOpen(true), 250);
-    } else if (pendingActionAfterAuth === 'limits') {
-      setTimeout(() => setResponsibleGamingOpen(true), 250);
     }
     setPendingActionAfterAuth(null);
   };
@@ -157,14 +271,6 @@ export default function App() {
       return;
     }
     setDepositModalOpen(true);
-  };
-
-  const handleOpenResponsibleGaming = () => {
-    if (!isAuthenticated) {
-      openAuth('login', 'limits');
-      return;
-    }
-    setResponsibleGamingOpen(true);
   };
 
   // Called when playable balance is insufficient to cover a bet
@@ -221,6 +327,7 @@ export default function App() {
     setTransactions((prev) => [bonusTx, ...prev]);
 
     if (result.convertedToReal) {
+      setTelemetry((prev) => recordRolloverCompleted(prev));
       showToast({
         type: 'success',
         title: 'Rollover Concluído via Trilha!',
@@ -314,19 +421,25 @@ export default function App() {
     let remainingDaysAfterRollover = 0;
 
     if (logItem?.type === 'bet' && rolloverTarget > 0 && nextBonus > 0) {
-      const prevRolloverMet = nextRolloverWagered >= rolloverTarget;
-      nextRolloverWagered += logItem.amountCents;
-      const nowRolloverMet = nextRolloverWagered >= rolloverTarget;
+      const rolloverContribution = getGameRolloverContributionCents(
+        logItem.game,
+        logItem.amountCents
+      );
+      if (rolloverContribution > 0) {
+        const prevRolloverMet = nextRolloverWagered >= rolloverTarget;
+        nextRolloverWagered += rolloverContribution;
+        const nowRolloverMet = nextRolloverWagered >= rolloverTarget;
 
-      // Only convert bonus into real withdrawable cash once registered, 1st deposit done,
-      // 100% of rollover met, AND played on at least 7 distinct calendar days.
-      if (isAuthenticated && player.firstDepositClaimed && nowRolloverMet) {
-        if (distinctDaysPlayed >= REQUIRED_DAYS_FOR_WITHDRAWAL) {
-          nextReal += nextBonus;
-          nextBonus = 0;
-          unlockedBonus = true;
-        } else if (!prevRolloverMet) {
-          remainingDaysAfterRollover = REQUIRED_DAYS_FOR_WITHDRAWAL - distinctDaysPlayed;
+        // Only convert bonus into real withdrawable cash once registered, 1st deposit done,
+        // 100% of rollover met, AND played on at least 7 distinct calendar days.
+        if (isAuthenticated && player.firstDepositClaimed && nowRolloverMet) {
+          if (distinctDaysPlayed >= REQUIRED_DAYS_FOR_WITHDRAWAL) {
+            nextReal += nextBonus;
+            nextBonus = 0;
+            unlockedBonus = true;
+          } else if (!prevRolloverMet) {
+            remainingDaysAfterRollover = REQUIRED_DAYS_FOR_WITHDRAWAL - distinctDaysPlayed;
+          }
         }
       }
     }
@@ -351,6 +464,7 @@ export default function App() {
     }));
 
     if (unlockedBonus) {
+      setTelemetry((prev) => recordRolloverCompleted(prev));
       showToast({
         type: 'success',
         title: 'Rollover & 7 Dias Concluídos!',
@@ -397,45 +511,152 @@ export default function App() {
     }
   };
 
-  const handleDepositConfirm = (amountCents: number) => {
-    const newBal = player.realBalanceCents + amountCents;
-    const bonusCredited = amountCents * 4;
-    const newBonus = player.bonusBalanceCents + bonusCredited;
-
-    // Apply any already-accumulated 7-day rollover discount to the new rollover target
-    const discountPct = player.warmupStreak?.rolloverDiscountPct || 0;
-    const rawAddedRollover = bonusCredited * 5;
-    const discountedAddedRollover = Math.round(rawAddedRollover * (1 - discountPct / 100));
-    const newRolloverTarget = (player.rolloverTargetCents || 0) + discountedAddedRollover;
-
-    setPlayer((prev) => ({
-      ...prev,
-      realBalanceCents: newBal,
-      bonusBalanceCents: newBonus,
-      dailyDepositedCents: prev.dailyDepositedCents + amountCents,
-      rolloverTargetCents: newRolloverTarget,
-      firstDepositClaimed: true,
-    }));
-
-    const newTx: LedgerTransaction = {
-      id: `dep_${Date.now().toString(36)}`,
-      timestamp: Date.now(),
-      type: 'deposit',
-      amountCents: amountCents,
-      balanceAfterCents: newBal + newBonus,
-      status: 'completed',
-    };
-    setTransactions((prev) => [newTx, ...prev]);
-
-    showToast({
-      type: 'success',
-      title: 'Depósito Realizado com Sucesso!',
-      message: `${formatBRL(amountCents)} adicionado. Multiplicador 5X ativado (+${formatBRL(
-        bonusCredited
-      )} em bônus)!`,
-      durationMs: 5000,
+  const handlePendingPixCreated = useCallback((pending: {
+    transactionId: string;
+    amountCents: number;
+    expiresAt?: string;
+  }) => {
+    setPendingPixDeposits((prev) => {
+      const filtered = prev.filter((item) => item.transactionId !== pending.transactionId);
+      return [
+        {
+          transactionId: pending.transactionId,
+          amountCents: pending.amountCents,
+          createdAt: Date.now(),
+          expiresAt: pending.expiresAt,
+        },
+        ...filtered,
+      ].slice(0, 5);
     });
-  };
+  }, []);
+
+  const handleDepositConfirm = useCallback(
+    (amountCents: number, transactionId?: string) => {
+      if (transactionId) {
+        if (creditedPixIdsRef.current.has(transactionId)) {
+          setPendingPixDeposits((prev) => prev.filter((item) => item.transactionId !== transactionId));
+          return;
+        }
+        creditedPixIdsRef.current.add(transactionId);
+        setPendingPixDeposits((prev) => prev.filter((item) => item.transactionId !== transactionId));
+      }
+
+      const bonusCredited = amountCents * 4;
+      let computedBalanceAfter =
+        playerRef.current.realBalanceCents +
+        amountCents +
+        playerRef.current.bonusBalanceCents +
+        bonusCredited;
+
+      setPlayer((prev) => {
+        const newBal = prev.realBalanceCents + amountCents;
+        const newBonus = prev.bonusBalanceCents + bonusCredited;
+        const discountPct = prev.warmupStreak?.rolloverDiscountPct || 0;
+        const rawAddedRollover = bonusCredited * 5;
+        const discountedAddedRollover = Math.round(rawAddedRollover * (1 - discountPct / 100));
+        const newRolloverTarget = (prev.rolloverTargetCents || 0) + discountedAddedRollover;
+        computedBalanceAfter = newBal + newBonus;
+
+        return {
+          ...prev,
+          realBalanceCents: newBal,
+          bonusBalanceCents: newBonus,
+          rolloverTargetCents: newRolloverTarget,
+          firstDepositClaimed: true,
+        };
+      });
+
+      const txLedgerId = transactionId ? `pix_${transactionId}` : `dep_${Date.now().toString(36)}`;
+      setTransactions((prev) => {
+        if (transactionId && prev.some((t) => t.id === txLedgerId)) {
+          return prev;
+        }
+        const newTx: LedgerTransaction = {
+          id: txLedgerId,
+          timestamp: Date.now(),
+          type: 'deposit',
+          amountCents,
+          balanceAfterCents: computedBalanceAfter,
+          status: 'completed',
+        };
+        return [newTx, ...prev];
+      });
+
+      setTelemetry((prev) => recordRolloverInitiated(prev));
+
+      showToast({
+        type: 'success',
+        title: 'Depósito Realizado com Sucesso!',
+        message: `${formatBRL(amountCents)} adicionado. Multiplicador 5X ativado (+${formatBRL(
+          bonusCredited
+        )} em bônus)!`,
+        durationMs: 5000,
+      });
+    },
+    []
+  );
+
+  // Background polling across ALL screens: updates balance even if the deposit modal was closed
+  // or the player switched back from their banking app on any tab or game screen.
+  useEffect(() => {
+    if (pendingPixDeposits.length === 0 || depositModalOpen) return;
+
+    let active = true;
+    let inFlight = false;
+
+    const checkAllPending = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        for (const pending of pendingPixDeposits) {
+          if (!active) break;
+          if (creditedPixIdsRef.current.has(pending.transactionId)) {
+            setPendingPixDeposits((prev) =>
+              prev.filter((item) => item.transactionId !== pending.transactionId)
+            );
+            continue;
+          }
+          const result = await checkPixStatus(pending.transactionId);
+          if (!active) break;
+          if (result.isPaid) {
+            sound.playWin();
+            handleDepositConfirm(pending.amountCents, pending.transactionId);
+            if (result.redirectUrl) {
+              setTimeout(() => {
+                window.location.href = result.redirectUrl!;
+              }, 1500);
+            }
+          } else if (result.isFailed) {
+            setPendingPixDeposits((prev) =>
+              prev.filter((item) => item.transactionId !== pending.transactionId)
+            );
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void checkAllPending();
+    const intervalId = window.setInterval(() => {
+      void checkAllPending();
+    }, 3000);
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAllPending();
+      }
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [pendingPixDeposits, depositModalOpen, handleDepositConfirm]);
 
   const handleMarkWithdrawAttempted = () => {
     setPlayer((prev) => (prev.withdrawAttempted ? prev : { ...prev, withdrawAttempted: true }));
@@ -590,8 +811,8 @@ export default function App() {
               onOpenDeposit={handleOpenDeposit}
               onOpenAuth={() => openAuth('register')}
               onClaimWarmupDay={handleClaimWarmupDay}
-              onOpenResponsibleGaming={handleOpenResponsibleGaming}
               onOpenInstall={() => setPwaModalOpen(true)}
+              onOpenHiddenAudit={() => setAnalyticsModalOpen(true)}
             />
           )}
 
@@ -622,6 +843,24 @@ export default function App() {
           {isSlotView ? (
             <SlotGame
               player={gamePlayer}
+              getSpinContext={(): SpinContextSnapshot => {
+                const p = playerRef.current;
+                const active = telemetryRef.current.activeSession;
+                return {
+                  userId: currentAccount?.id || 'guest',
+                  consecutiveLosses: active.consecutiveLosses,
+                  sessionNetCents: active.sessionNetCents,
+                  spinVelocity: computeSpinVelocityPerMin(active.spinTimestamps),
+                  rolloverTargetCents: p.rolloverTargetCents || 0,
+                  rolloverCurrentCents: p.rolloverWageredCents || 0,
+                  withdrawableBalanceCents: p.realBalanceCents,
+                  lockedBalanceCents: p.bonusBalanceCents,
+                  hasFirstDeposit: Boolean(p.firstDepositClaimed),
+                };
+              }}
+              onSpinCompleted={(response: SpinApiResponse) => {
+                setTelemetry((prev) => recordSpinTelemetry(prev, response));
+              }}
               onUpdateBalance={handleUpdateBalance}
               onRequireDeposit={handleRequireDeposit}
               onToggleSound={(enabled) => {
@@ -663,6 +902,7 @@ export default function App() {
                 setActiveTab('home');
               }}
               onRequestWithdrawal={handleWithdrawalRequest}
+              onOpenAnalytics={() => setAnalyticsModalOpen(true)}
             />
           )}
 
@@ -788,7 +1028,6 @@ export default function App() {
           player={player}
           transactions={transactions}
           onUpdateProfile={(updates) => setPlayer((prev) => ({ ...prev, ...updates }))}
-          onOpenResponsibleGaming={handleOpenResponsibleGaming}
           onLogout={handleLogout}
           onNotifyToast={(title, message, type = 'info') =>
             showToast({ title, message, type, durationMs: 3200 })
@@ -819,6 +1058,7 @@ export default function App() {
             phoneDigits: details.phoneDigits,
           }));
         }}
+        onPendingPixCreated={handlePendingPixCreated}
         onConfirmDeposit={handleDepositConfirm}
         onCopyPixToast={(copiedOk) =>
           showToast(
@@ -839,21 +1079,6 @@ export default function App() {
         }
       />
 
-      <ResponsibleGamingModal
-        isOpen={responsibleGamingOpen}
-        onClose={() => setResponsibleGamingOpen(false)}
-        player={player}
-        onUpdateLimit={(limit) => {
-          setPlayer((prev) => ({ ...prev, dailyDepositLimitCents: limit }));
-          showToast({
-            type: 'success',
-            title: 'Limites Atualizados!',
-            message: `Seu limite diário foi configurado para ${formatBRL(limit)}.`,
-            durationMs: 3500,
-          });
-        }}
-      />
-
       <PWAInstallModal
         isOpen={pwaModalOpen}
         onClose={() => setPwaModalOpen(false)}
@@ -865,6 +1090,19 @@ export default function App() {
             durationMs: 4000,
           })
         }
+      />
+
+      <AnalyticsAuditModal
+        isOpen={analyticsModalOpen}
+        onClose={() => setAnalyticsModalOpen(false)}
+        auditToken={auditToken}
+        onAuditTokenChange={setAuditToken}
+        telemetry={telemetry}
+        rolloverWageredCents={player.rolloverWageredCents || 0}
+        rolloverTargetCents={player.rolloverTargetCents || 0}
+        withdrawableBalanceCents={player.realBalanceCents}
+        lockedBalanceCents={player.bonusBalanceCents}
+        onResetTelemetry={() => setTelemetry(createInitialTelemetryState())}
       />
     </div>
   );

@@ -14,12 +14,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'assets/aistudio/IMG-20261205-WA0088_19867343.jpg'],
         manifest: {
           id: '/',
-          name: 'Vortex Casino – Cassino Cibernético',
-          short_name: 'VortexCasino',
-          description: 'Plataforma de cassino cibernético brasileira com Crash Live, Mines, Dice e Slots 3x3.',
+          name: '89R – Cassino Online',
+          short_name: '89R',
+          description: 'Plataforma de cassino brasileira 89R com Fortune Tiger, Crash Live, Mines, Dice e PIX instantâneo.',
           theme_color: '#0c0d17',
           background_color: '#0c0d17',
           display: 'standalone',

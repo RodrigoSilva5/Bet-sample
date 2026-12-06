@@ -339,7 +339,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="mt-0.5 accent-primary-container w-4 h-4 rounded cursor-pointer"
               />
               <span className="font-space text-[11px] text-on-surface-variant leading-tight">
-                Confirmo ter <strong>+18 anos</strong> e aceito os Termos de Uso e Diretrizes de Jogo Responsável.
+                Confirmo ter <strong>+18 anos</strong> e aceito os Termos de Uso da 89R.
               </span>
             </label>
 

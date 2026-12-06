@@ -20,6 +20,7 @@ interface WalletViewProps {
   onMarkWithdrawAttempted: () => void;
   onGoToGames: () => void;
   onRequestWithdrawal: (amountCents: number) => void;
+  onOpenAnalytics?: () => void;
 }
 
 export const WalletView: React.FC<WalletViewProps> = ({
@@ -33,6 +34,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   onMarkWithdrawAttempted,
   onGoToGames,
   onRequestWithdrawal,
+  onOpenAnalytics,
 }) => {
   const [filter, setFilter] = useState<'all' | 'deposit' | 'withdrawal' | 'bet' | 'win'>('all');
   const [withdrawModalOpen, setWithdrawModalOpen] = useState<boolean>(false);
@@ -270,6 +272,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   style={{ width: `${rolloverPct}%` }}
                 />
               </div>
+              <span className="text-[11px] font-space text-outline">
+                Contribuição por jogo: 100% no Fortune Tiger · 0% nos demais jogos.
+              </span>
             </div>
           </div>
 
@@ -499,6 +504,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
           onOpenDeposit={onOpenDeposit}
           onOpenAuth={() => onOpenAuth('register')}
         />
+
+        {onOpenAnalytics && (
+          <div className="pt-2 border-t border-outline-variant/30 flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                onOpenAnalytics();
+              }}
+              className="inline-flex items-center gap-1.5 text-[11px] font-space text-outline/75 hover:text-on-surface-variant transition-colors cursor-pointer py-1 px-2"
+            >
+              <span className="material-symbols-outlined text-[13px]">key</span>
+              <span>Acesso técnico · Monitoramento e Testes</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -579,6 +600,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
               style={{ width: `${rolloverPct}%` }}
             />
           </div>
+          <span className="text-[11px] font-space text-outline">
+            Peso de rollover por jogo: Fortune Tiger 100% · Demais jogos 0%.
+          </span>
         </div>
 
         <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/50">
@@ -770,6 +794,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
           )}
         </div>
       </section>
+
+      {onOpenAnalytics && (
+        <div className="pt-2 border-t border-outline-variant/30 flex justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              onOpenAnalytics();
+            }}
+            className="inline-flex items-center gap-1.5 text-[11px] font-space text-outline/75 hover:text-on-surface-variant transition-colors cursor-pointer py-1 px-2"
+          >
+            <span className="material-symbols-outlined text-[13px]">key</span>
+            <span>Acesso técnico · Monitoramento e Testes</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };
