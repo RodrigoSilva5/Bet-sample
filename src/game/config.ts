@@ -6,23 +6,23 @@ export const DESIGN_HEIGHT = 960;
 export const SOUND_MUTED_STORAGE_KEY = 'fortune_tiger_sound_muted';
 
 export const ASSET_URLS = {
-  // 4 JPG symbols served from public/assets/images/ for production build stability
-  pouch: '/assets/images/symbol_pouch_1795816022890_67c890f1.jpg',
-  envelope: '/assets/images/symbol_envelope_1795816023730_77126cf8.jpg',
-  firecracker: '/assets/images/symbol_firecracker_1795816023676_bcfb54b1.jpg',
-  orange: '/assets/images/symbol_orange_1795816025203_c666c925.jpg',
+  // 7 official symbol assets attached by user
+  wild: '/assets/aistudio/Tigre_WILD_53d53d27.jpg',
+  ingot: '/assets/aistudio/lingote_de_ouro_63be6463.jpg',
+  ruyi: '/assets/aistudio/Enfeite_de_Jade_Verde_fc48a761.jpg',
+  pouch: '/assets/aistudio/saco_de_moedas_f888ad76.jpg',
+  envelope: '/assets/aistudio/Hongbao_db24c7eb.jpg',
+  firecracker: '/assets/aistudio/Bombinhas_a6ab41d1.jpg',
+  orange: '/assets/aistudio/Tangerina_a838730c.jpg',
   // User-attached Mystery Card asset
   mysteryCard: '/assets/aistudio/1796503450286_a7a03750.jpg',
 
-  // 8 Transparent PNG sprites served from public/assets/aistudio/
-  pagodaStage: '/assets/aistudio/1000369606-removebg-preview_e2c0c891_e2c0c891.png',
-  tigerMascot: '/assets/aistudio/1000369607-removebg-preview_30541659_30541659.png',
-  gridFrame: '/assets/aistudio/1000369608-removebg-preview_71b7c3e8_71b7c3e8.png',
-  hudPanel: '/assets/aistudio/1000369609-removebg-preview_28433ccb_28433ccb.png',
-  ingot: '/assets/aistudio/1000369610-removebg-preview_c54d07b4_c54d07b4.png',
-  ruyi: '/assets/aistudio/1000369611-removebg-preview_0fbf3307_0fbf3307.png',
-  wild: '/assets/aistudio/1000369612-removebg-preview_10afcf25_10afcf25.png',
-  wildBanner: '/assets/aistudio/1000369613-removebg-preview_1e0852a0_1e0852a0.png',
+  // Scene, frame, mascot & VFX assets attached by user
+  pagodaStage: '/assets/aistudio/cenario_de_fundo_arquitetura_do_templo_5b4b5119.jpg',
+  tigerMascot: '/assets/aistudio/tigre_topo_de488ab6.jpg',
+  gridFrame: '/assets/aistudio/Moldura_da_Grade_3x3_e_Pilares_Laterais_0ef92b7c.jpg',
+  winHalo: '/assets/aistudio/Halo_d3eb3ef2.jpg',
+  coinBurst: '/assets/aistudio/explos_o_leve_de_moedas_2d7c7673.jpg',
 } as const;
 
 export interface SymbolDefinition {
@@ -53,7 +53,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
   },
   RUYI: {
     id: 'RUYI',
-    name: 'Ruyi de Jade',
+    name: 'Jade Verde',
     assetKey: 'ruyi',
     payout: 5,
     isJpgTile: false,
@@ -64,31 +64,31 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     name: 'Saco da Fortuna',
     assetKey: 'pouch',
     payout: 2.5,
-    isJpgTile: true,
+    isJpgTile: false,
     accentColor: 0xf59e0b,
   },
   ENVELOPE: {
     id: 'ENVELOPE',
-    name: 'Envelope Dourado',
+    name: 'Hongbao Real',
     assetKey: 'envelope',
     payout: 1.5,
-    isJpgTile: true,
+    isJpgTile: false,
     accentColor: 0xef4444,
   },
   FIRECRACKER: {
     id: 'FIRECRACKER',
-    name: 'Fogos Festivos',
+    name: 'Bombinhas',
     assetKey: 'firecracker',
     payout: 0.8,
-    isJpgTile: true,
+    isJpgTile: false,
     accentColor: 0xe11d48,
   },
   ORANGE: {
     id: 'ORANGE',
-    name: 'Tangerina Real',
+    name: 'Tangerina',
     assetKey: 'orange',
     payout: 0.4,
-    isJpgTile: true,
+    isJpgTile: false,
     accentColor: 0xf97316,
   },
   MYSTERY_CARD: {
@@ -96,7 +96,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
     name: 'Carta Misteriosa',
     assetKey: 'mysteryCard',
     payout: 10,
-    isJpgTile: true,
+    isJpgTile: false,
     accentColor: 0xffd55a,
   },
 };

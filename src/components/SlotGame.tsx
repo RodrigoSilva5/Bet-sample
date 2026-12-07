@@ -14,6 +14,7 @@ interface SlotGameProps {
   onRequireDeposit?: () => void;
   onToggleSound?: (soundEnabled: boolean) => void;
   onErrorToast?: (message: string) => void;
+  onExit?: () => void;
 }
 
 export const SlotGame: React.FC<SlotGameProps> = ({
@@ -24,6 +25,7 @@ export const SlotGame: React.FC<SlotGameProps> = ({
   onRequireDeposit,
   onToggleSound,
   onErrorToast,
+  onExit,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<FortuneTigerEngine | null>(null);
@@ -140,34 +142,45 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
   return (
     <section
-      className="relative w-full flex-1 min-h-0 flex flex-col overflow-hidden bg-[#140204]"
+      className="relative w-full h-dvh flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_30%,#4a040b_0%,#180205_65%,#0d0103_100%)]"
       aria-label="Palco de jogo Fortune Tiger em PixiJS"
     >
-      <div
-        ref={hostRef}
-        className="w-full h-full flex-1 min-h-0"
-      />
-
-      {status === 'loading' && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#140204] text-[#ffd55a]">
-          <div className="w-10 h-10 rounded-full border-2 border-[#ffd55a]/30 border-t-[#ffd55a] animate-spin" />
-          <p
-            className="text-base sm:text-lg font-bold tracking-wide"
-            style={{ fontFamily: 'Cinzel, serif' }}
+      <div className="relative w-full max-w-[430px] h-dvh max-h-dvh aspect-[9/16] mx-auto overflow-hidden shadow-[0_0_70px_rgba(0,0,0,0.88)] bg-[#220206]">
+        {onExit && (
+          <button
+            type="button"
+            onClick={onExit}
+            aria-label="Voltar ao Lobby"
+            className="absolute top-2.5 left-2.5 z-30 min-h-[40px] px-3 rounded-xl bg-[#2b0408]/85 hover:bg-[#3f060d] border border-[#d4a037]/75 text-[#ffd55a] text-[12px] font-space font-bold flex items-center gap-1 backdrop-blur-sm transition-transform active:scale-95 cursor-pointer shadow-md"
           >
-            Carregando texturas na GPU...
-          </p>
-        </div>
-      )}
+            <span className="material-symbols-outlined text-[17px]">arrow_back</span>
+            <span>Voltar</span>
+          </button>
+        )}
 
-      {status === 'error' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#140204] px-6 text-center text-[#fff2d6] gap-3">
-          <span className="material-symbols-outlined text-[40px] text-primary">warning</span>
-          <p className="text-sm sm:text-base font-semibold max-w-sm">
-            Não foi possível inicializar o renderizador WebGL neste navegador.
-          </p>
-        </div>
-      )}
+        <div ref={hostRef} className="w-full h-full" />
+
+        {status === 'loading' && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#220206] text-[#ffd55a]">
+            <div className="w-10 h-10 rounded-full border-2 border-[#ffd55a]/30 border-t-[#ffd55a] animate-spin" />
+            <p
+              className="text-base sm:text-lg font-bold tracking-wide"
+              style={{ fontFamily: 'Cinzel, serif' }}
+            >
+              Carregando Fortune Tiger...
+            </p>
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#220206] px-6 text-center text-[#fff2d6] gap-3">
+            <span className="material-symbols-outlined text-[40px] text-primary">warning</span>
+            <p className="text-sm sm:text-base font-semibold max-w-sm">
+              Não foi possível inicializar o renderizador WebGL neste navegador.
+            </p>
+          </div>
+        )}
+      </div>
     </section>
   );
 };

@@ -13,9 +13,11 @@ function gaussianWeight(dx: number, dy: number, rx: number, ry: number): number 
 
 export class TigerSkeletonRig extends Container {
   public readonly auraSprite: Sprite;
+  public readonly shadowSprite: Sprite;
   public readonly mesh: MeshPlane;
 
   private readonly auraTexture: Texture;
+  private readonly shadowTexture: Texture;
   private readonly restPositions: Float32Array;
   private readonly weightsTorso: Float32Array;
   private readonly weightsHead: Float32Array;
@@ -40,14 +42,23 @@ export class TigerSkeletonRig extends Container {
     this.texWidth = Math.max(1, tigerTexture.width || 612);
     this.texHeight = Math.max(1, tigerTexture.height || 408);
 
-    // Soft radial golden aura rendered on an offscreen canvas behind the tiger mesh
-    this.auraTexture = this.createRadialAuraTexture(280);
+    // Warm golden rim-light radial aura behind the mascot
+    this.auraTexture = this.createRadialAuraTexture(320);
     this.auraSprite = new Sprite(this.auraTexture);
     this.auraSprite.anchor.set(0.5);
     this.auraSprite.blendMode = 'add';
-    this.auraSprite.scale.set(1.65);
-    this.auraSprite.alpha = 0.28;
+    this.auraSprite.scale.set(1.78);
+    this.auraSprite.alpha = 0.36;
     this.addChild(this.auraSprite);
+
+    // Subtle warm crimson drop shadow beneath the mascot for separation against emerald roof
+    this.shadowTexture = this.createShadowTexture(260);
+    this.shadowSprite = new Sprite(this.shadowTexture);
+    this.shadowSprite.anchor.set(0.5);
+    this.shadowSprite.position.set(0, this.texHeight * 0.28);
+    this.shadowSprite.scale.set(1.35, 0.52);
+    this.shadowSprite.alpha = 0.52;
+    this.addChild(this.shadowSprite);
 
     // 16x16 deformable MeshPlane with vertex skinning weights
     this.mesh = new MeshPlane({
@@ -76,14 +87,14 @@ export class TigerSkeletonRig extends Container {
       const nx = rx / this.texWidth;
       const ny = ry / this.texHeight;
 
-      // Head bone: upper-center crown, face & ears
-      const wHead = gaussianWeight(nx - 0.5, ny - 0.28, 0.24, 0.22);
-      // Torso bone: central chest & belly
-      const wTorso = gaussianWeight(nx - 0.5, ny - 0.62, 0.25, 0.25);
-      // Scepter / raised arm bone: right paw / Ruyi scepter region
-      const wScepter = gaussianWeight(nx - 0.72, ny - 0.5, 0.18, 0.24);
-      // Tail bone: left side & lower curve
-      const wTail = gaussianWeight(nx - 0.25, ny - 0.68, 0.18, 0.24);
+      // Head bone: upper-center-right sunglasses, ears & smile
+      const wHead = gaussianWeight(nx - 0.57, ny - 0.25, 0.22, 0.21);
+      // Torso bone: central chest, red vest & white belly
+      const wTorso = gaussianWeight(nx - 0.53, ny - 0.64, 0.24, 0.26);
+      // Raised left paw holding glowing x10 card
+      const wScepter = gaussianWeight(nx - 0.16, ny - 0.30, 0.18, 0.22);
+      // Tail bone: curled striped tail on right side
+      const wTail = gaussianWeight(nx - 0.89, ny - 0.58, 0.16, 0.22);
 
       const sum = Math.max(0.0001, wHead + wTorso + wScepter + wTail);
       this.weightsHead[i] = clamp01(wHead / sum);
@@ -100,11 +111,28 @@ export class TigerSkeletonRig extends Container {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       const half = size * 0.5;
-      const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
-      grad.addColorStop(0, 'rgba(255, 238, 153, 0.95)');
-      grad.addColorStop(0.38, 'rgba(251, 191, 36, 0.55)');
-      grad.addColorStop(0.72, 'rgba(245, 158, 11, 0.18)');
+      const grad = ctx.createRadialGradient(half, half, 6, half, half, half);
+      grad.addColorStop(0, 'rgba(255, 244, 178, 0.95)');
+      grad.addColorStop(0.35, 'rgba(251, 191, 36, 0.62)');
+      grad.addColorStop(0.68, 'rgba(245, 158, 11, 0.22)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+    }
+    return Texture.from(canvas);
+  }
+
+  private createShadowTexture(size: number): Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const half = size * 0.5;
+      const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+      grad.addColorStop(0, 'rgba(28, 3, 6, 0.85)');
+      grad.addColorStop(0.55, 'rgba(40, 4, 8, 0.45)');
+      grad.addColorStop(1, 'rgba(40, 4, 8, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
     }
@@ -239,6 +267,7 @@ export class TigerSkeletonRig extends Container {
 
   public override destroy(): void {
     this.auraTexture.destroy(true);
+    this.shadowTexture.destroy(true);
     super.destroy({ children: true });
   }
 }

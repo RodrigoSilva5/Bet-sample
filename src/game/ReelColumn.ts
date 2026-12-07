@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { BlurFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { REEL_PHYSICS, SYMBOL_DEFS } from './config';
 import { pickSpinStripSymbol } from './SlotMath';
 import { SymbolId } from './types';
@@ -14,54 +14,35 @@ export function createSymbolNode(
   const node = new Container();
   node.label = symbolId;
 
-  const tileSize = Math.min(colWidth, rowHeight) * 0.84;
+  const targetBox = Math.min(colWidth, rowHeight) * 0.8;
 
   if (symbolId === 'BLANK') {
-    // Subtle empty jade-crimson recess shown only during Tigre da Sorte respins
+    // Subtle translucent warm cream-gold recess shown only during Tigre da Sorte respins
     const blankTile = new Graphics();
     blankTile
-      .roundRect(-tileSize / 2, -tileSize / 2, tileSize, tileSize, 16)
-      .fill({ color: 0x1c0306, alpha: 0.42 })
-      .stroke({ width: 1.2, color: 0x78350f, alpha: 0.35 });
+      .roundRect(-targetBox / 2, -targetBox / 2, targetBox, targetBox, 14)
+      .fill({ color: 0xb45309, alpha: 0.1 })
+      .stroke({ width: 1.2, color: 0xd97706, alpha: 0.28 });
     node.addChild(blankTile);
     return node;
   }
 
   const def = SYMBOL_DEFS[symbolId];
   const tex = textures[def.assetKey];
-
-  if (def.isJpgTile) {
-    const cardBg = new Graphics();
-    cardBg
-      .roundRect(-tileSize / 2, -tileSize / 2, tileSize, tileSize, 16)
-      .fill(0x3a070d)
-      .stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.92 });
-    node.addChild(cardBg);
-
-    const innerSize = tileSize - 6;
-    const mask = new Graphics();
-    mask.roundRect(-innerSize / 2, -innerSize / 2, innerSize, innerSize, 13).fill(0xffffff);
-    node.addChild(mask);
-
-    const sprite = new Sprite(tex);
-    sprite.anchor.set(0.5);
-    const scale = innerSize / Math.max(tex.width || 1024, tex.height || 1024);
-    sprite.scale.set(scale);
-    sprite.mask = mask;
-    node.addChild(sprite);
-  } else {
-    const sprite = new Sprite(tex);
-    sprite.anchor.set(0.5);
-    const opaqueDimMap: Record<string, number> = {
-      wild: 238,
-      ingot: 410,
-      ruyi: 455,
-    };
-    const targetVisualDim = opaqueDimMap[def.assetKey] || 320;
-    const scale = tileSize / targetVisualDim;
-    sprite.scale.set(scale);
-    node.addChild(sprite);
+  if (!tex) {
+    return node;
   }
+
+  const sprite = new Sprite(tex);
+  sprite.anchor.set(0.5);
+  const w = Math.max(1, tex.width || 256);
+  const h = Math.max(1, tex.height || 256);
+  // Subtle per-symbol optical weight compensation so wide/tall silhouettes look equally balanced at ~80%
+  const fillRatio = symbolId === 'WILD' ? 0.84 : symbolId === 'MYSTERY_CARD' ? 0.82 : 0.8;
+  const box = Math.min(colWidth, rowHeight) * fillRatio;
+  const scale = box / Math.max(w, h);
+  sprite.scale.set(scale);
+  node.addChild(sprite);
 
   return node;
 }
@@ -86,6 +67,11 @@ export class ReelColumn {
   private respinTargetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'> | null = null;
   private lockedRows: [boolean, boolean, boolean] = [false, false, false];
   private pendingSymbols: [SymbolId, SymbolId, SymbolId] | null = null;
+  private readonly motionBlurFilter = new BlurFilter({
+    strengthX: 0,
+    strengthY: 0,
+    quality: 2,
+  });
 
   constructor(
     colIndex: number,
@@ -183,6 +169,8 @@ export class ReelColumn {
     this.overshootRemainingMs = this.overshootDurationMs;
     this.currentSpeed = 0;
     this.offsetY = 0;
+    this.motionBlurFilter.strengthY = 0;
+    this.container.filters = null;
 
     // Reset stretch back to crisp 1.0 upon landing
     for (const node of this.cellNodes) {
@@ -198,6 +186,8 @@ export class ReelColumn {
     this.offsetY = 0;
     this.currentSpeed = 0;
     this.overshootRemainingMs = 0;
+    this.motionBlurFilter.strengthY = 0;
+    this.container.filters = null;
     if (symbols) {
       this.applySymbolsImmediate(symbols);
     }
@@ -273,6 +263,19 @@ export class ReelColumn {
         this.currentSpeed / Math.max(1, REEL_PHYSICS.maxSpeedTurbo)
       );
       const motionStretch = 1 + (REEL_PHYSICS.maxStretchY - 1) * stretchRatio;
+
+      // Subtle vertical motion blur proportional to velocity
+      const targetBlurY = stretchRatio > 0.32 ? stretchRatio * 10.5 : 0;
+      if (targetBlurY > 0.4) {
+        this.motionBlurFilter.strengthX = 0;
+        this.motionBlurFilter.strengthY = targetBlurY;
+        if (!this.container.filters) {
+          this.container.filters = [this.motionBlurFilter];
+        }
+      } else if (this.container.filters) {
+        this.motionBlurFilter.strengthY = 0;
+        this.container.filters = null;
+      }
 
       while (this.offsetY >= this.rowHeight) {
         this.offsetY -= this.rowHeight;

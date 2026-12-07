@@ -742,26 +742,28 @@ export default function App() {
       {/* Toast Notification Container */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Fixed Top Header */}
-      <Header
-        isAuthenticated={isAuthenticated}
-        activeTab={activeTab}
-        player={player}
-        onSelectTab={handleTabChange}
-        onOpenAuth={(mode) => openAuth(mode)}
-        onOpenProfile={() => setProfileModalOpen(true)}
-        onOpenDeposit={handleOpenDeposit}
-        onToggleSound={handleToggleSound}
-        onGoHome={() => {
-          setActiveTab('home');
-          setActiveGame(null);
-        }}
-      />
+      {/* Fixed Top Header (hidden during fullscreen 9:16 Fortune Tiger viewport) */}
+      {!isSlotView && (
+        <Header
+          isAuthenticated={isAuthenticated}
+          activeTab={activeTab}
+          player={player}
+          onSelectTab={handleTabChange}
+          onOpenAuth={(mode) => openAuth(mode)}
+          onOpenProfile={() => setProfileModalOpen(true)}
+          onOpenDeposit={handleOpenDeposit}
+          onToggleSound={handleToggleSound}
+          onGoHome={() => {
+            setActiveTab('home');
+            setActiveGame(null);
+          }}
+        />
+      )}
 
       {/* Main Content Area */}
       <main
-        className={`flex flex-col relative w-full pt-14 ${
-          isSlotView ? 'h-dvh pb-14 md:pb-0 overflow-hidden bg-[#140204]' : 'min-h-screen'
+        className={`flex flex-col relative w-full ${
+          isSlotView ? 'h-dvh overflow-hidden bg-[#140204]' : 'pt-14 min-h-screen'
         }`}
       >
         <div
@@ -769,19 +771,13 @@ export default function App() {
             isWideView
               ? 'max-w-6xl px-4'
               : isSlotView
-                ? 'w-full flex-1 min-h-0'
+                ? 'w-full h-dvh flex-1 min-h-0'
                 : 'max-w-md'
           } mx-auto w-full flex flex-col`}
         >
-          {/* Back button banner if in a specific game */}
-          {activeGame && (
-            <div
-              className={`flex items-center justify-between shrink-0 ${
-                isSlotView
-                  ? 'px-3 sm:px-6 h-9 bg-[#1b0306]/95 border-b border-amber-500/20'
-                  : 'px-4 pt-2 pb-1'
-              }`}
-            >
+          {/* Back button banner if in a non-slot game */}
+          {activeGame && !isSlotView && (
+            <div className="flex items-center justify-between shrink-0 px-4 pt-2 pb-1">
               <button
                 onClick={() => {
                   sound.playClick();
@@ -795,9 +791,7 @@ export default function App() {
                 <span>Voltar ao Lobby</span>
               </button>
               <span className="text-[11px] font-space font-bold text-secondary tracking-wide">
-                {activeGame === 'slot' || activeGame === 'fortune-tiger'
-                  ? 'FORTUNE TIGER'
-                  : activeGame.toUpperCase()}
+                {activeGame.toUpperCase()}
               </span>
             </div>
           )}
@@ -876,6 +870,11 @@ export default function App() {
                   durationMs: 3500,
                 })
               }
+              onExit={() => {
+                sound.playClick();
+                setActiveGame(null);
+                setActiveTab('home');
+              }}
             />
           ) : null}
 
@@ -993,8 +992,8 @@ export default function App() {
         </div>
       </main>
 
-      {/* Bottom Navigation (Mobile) */}
-      <BottomNav activeTab={activeTab} onSelectTab={handleTabChange} />
+      {/* Bottom Navigation (Mobile, hidden during fullscreen 9:16 Fortune Tiger) */}
+      {!isSlotView && <BottomNav activeTab={activeTab} onSelectTab={handleTabChange} />}
 
       {/* First Win Guest Celebration Modal */}
       <WelcomeWinModal
