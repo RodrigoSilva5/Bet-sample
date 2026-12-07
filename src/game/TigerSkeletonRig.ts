@@ -15,6 +15,7 @@ export class TigerSkeletonRig extends Container {
   public readonly auraSprite: Sprite;
   public readonly shadowSprite: Sprite;
   public readonly mesh: MeshPlane;
+  private readonly envelopeGlowSprite: Sprite;
 
   private readonly auraTexture: Texture;
   private readonly shadowTexture: Texture;
@@ -51,13 +52,13 @@ export class TigerSkeletonRig extends Container {
     this.auraSprite.alpha = 0.36;
     this.addChild(this.auraSprite);
 
-    // Subtle warm crimson drop shadow beneath the mascot for separation against emerald roof
+    // Subtle warm shadow beneath the mascot for separation against emerald roof
     this.shadowTexture = this.createShadowTexture(260);
     this.shadowSprite = new Sprite(this.shadowTexture);
     this.shadowSprite.anchor.set(0.5);
     this.shadowSprite.position.set(0, this.texHeight * 0.28);
     this.shadowSprite.scale.set(1.35, 0.52);
-    this.shadowSprite.alpha = 0.52;
+    this.shadowSprite.alpha = 0.44;
     this.addChild(this.shadowSprite);
 
     // 16x16 deformable MeshPlane with vertex skinning weights
@@ -70,6 +71,15 @@ export class TigerSkeletonRig extends Container {
     this.mesh.pivot.set(this.texWidth * 0.5, this.texHeight * 0.5);
     this.mesh.position.set(0, 0);
     this.addChild(this.mesh);
+
+    // Periodic golden shimmer accent over the x10 red envelope held in the right hand (viewer left)
+    this.envelopeGlowSprite = new Sprite(this.auraTexture);
+    this.envelopeGlowSprite.anchor.set(0.5);
+    this.envelopeGlowSprite.blendMode = 'add';
+    this.envelopeGlowSprite.position.set(-this.texWidth * 0.37, -this.texHeight * 0.25);
+    this.envelopeGlowSprite.scale.set(0.52);
+    this.envelopeGlowSprite.alpha = 0.22;
+    this.addChild(this.envelopeGlowSprite);
 
     const posAttr = this.mesh.geometry.getAttribute('aPosition');
     const raw = posAttr.buffer.data as Float32Array;
@@ -87,12 +97,12 @@ export class TigerSkeletonRig extends Container {
       const nx = rx / this.texWidth;
       const ny = ry / this.texHeight;
 
-      // Head bone: upper-center-right sunglasses, ears & smile
-      const wHead = gaussianWeight(nx - 0.57, ny - 0.25, 0.22, 0.21);
-      // Torso bone: central chest, red vest & white belly
-      const wTorso = gaussianWeight(nx - 0.53, ny - 0.64, 0.24, 0.26);
-      // Raised left paw holding glowing x10 card
-      const wScepter = gaussianWeight(nx - 0.16, ny - 0.30, 0.18, 0.22);
+      // Head bone: sunglasses, ears & smile
+      const wHead = gaussianWeight(nx - 0.56, ny - 0.23, 0.22, 0.2);
+      // Torso bone: chest, red vest & white belly
+      const wTorso = gaussianWeight(nx - 0.52, ny - 0.65, 0.24, 0.26);
+      // Raised arm holding glowing x10 red envelope
+      const wScepter = gaussianWeight(nx - 0.13, ny - 0.31, 0.18, 0.22);
       // Tail bone: curled striped tail on right side
       const wTail = gaussianWeight(nx - 0.89, ny - 0.58, 0.16, 0.22);
 
@@ -221,6 +231,15 @@ export class TigerSkeletonRig extends Container {
     this.auraSprite.alpha += (targetAuraAlpha - this.auraSprite.alpha) * Math.min(1, deltaMS * 0.012);
     this.auraSprite.scale.set(auraPulseScale);
     this.auraSprite.rotation = t * (this.mode === 'bonus10x' ? 0.85 : 0.25);
+
+    const envBurst = Math.pow(0.5 + 0.5 * Math.sin(t * 1.9), 3);
+    const envBaseAlpha = this.mode === 'bonus10x' ? 0.65 : this.mode === 'win' ? 0.42 : 0.12;
+    this.envelopeGlowSprite.alpha = envBaseAlpha + envBurst * 0.34;
+    this.envelopeGlowSprite.position.set(
+      -this.texWidth * 0.37 + scepterSwing * 0.8,
+      -this.texHeight * 0.25 + scepterLiftY * 0.8
+    );
+    this.envelopeGlowSprite.scale.set(0.46 + envBurst * 0.22);
 
     const posAttr = this.mesh.geometry.getAttribute('aPosition');
     const data = posAttr.buffer.data as Float32Array;

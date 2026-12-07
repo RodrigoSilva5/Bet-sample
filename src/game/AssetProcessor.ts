@@ -3,9 +3,14 @@ import { Assets, Texture } from 'pixi.js';
 export type AssetProcessMode =
   | 'symbol'
   | 'symbolStrictOuter'
+  | 'transparentCrop'
   | 'tigerMascot'
+  | 'skyBackdrop'
+  | 'sakuraBranches'
+  | 'templeArchFrame'
   | 'pagodaArch'
   | 'gridFrame'
+  | 'raw'
   | 'winHalo'
   | 'coinBurst';
 
@@ -56,8 +61,9 @@ async function loadImageData(url: string): Promise<{
 
 /**
  * Flood-fills connected background pixels starting from seed pixels,
- * then applies subtle 1.5px anti-aliased edge feathering and color decontamination
- * so JPEG white fringes vanish without eating into internal white fur or highlights.
+ * then applies 2-ring anti-aliased edge feathering and RGB color decontamination
+ * so JPEG white fringes vanish cleanly against cream/gold reels without eating
+ * into internal white fur or highlights.
  */
 function floodFillBackground(
   data: Uint8ClampedArray,
@@ -65,8 +71,8 @@ function floodFillBackground(
   h: number,
   isBgPixel: (r: number, g: number, b: number) => boolean,
   seeds: Array<[number, number]>,
-  featherThresholdMinRgb = 216,
-  featherMaxChroma = 26
+  featherThresholdMinRgb = 204,
+  featherMaxChroma = 32
 ): Uint8Array {
   const total = w * h;
   const visited = new Uint8Array(total);
@@ -108,8 +114,8 @@ function floodFillBackground(
     }
   }
 
-  // 2-pass edge fringe decontamination & smooth alpha ramp
-  const nearBg = new Uint8Array(total);
+  // Build 2-ring outer boundary around transparent background (8-connected)
+  const ring = new Uint8Array(total); // 1 = immediate neighbor, 2 = second ring
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -118,15 +124,35 @@ function floodFillBackground(
         bgMask[idx - 1] ||
         bgMask[idx + 1] ||
         bgMask[idx - w] ||
-        bgMask[idx + w]
+        bgMask[idx + w] ||
+        bgMask[idx - w - 1] ||
+        bgMask[idx - w + 1] ||
+        bgMask[idx + w - 1] ||
+        bgMask[idx + w + 1]
       ) {
-        nearBg[idx] = 1;
+        ring[idx] = 1;
+      }
+    }
+  }
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (bgMask[idx] || ring[idx] === 1) continue;
+      if (
+        ring[idx - 1] === 1 ||
+        ring[idx + 1] === 1 ||
+        ring[idx - w] === 1 ||
+        ring[idx + w] === 1
+      ) {
+        ring[idx] = 2;
       }
     }
   }
 
+  // Fringe feathering + RGB white-spill decontamination
   for (let i = 0; i < total; i++) {
-    if (!nearBg[i]) continue;
+    const dist = ring[i];
+    if (dist === 0) continue;
     const off = i * 4;
     const r = data[off];
     const g = data[off + 1];
@@ -135,9 +161,45 @@ function floodFillBackground(
     const maxC = Math.max(r, g, b);
     const chroma = maxC - minC;
 
-    if (minC >= featherThresholdMinRgb && chroma <= featherMaxChroma) {
-      const alphaFactor = clamp01((250 - minC) / Math.max(1, 250 - featherThresholdMinRgb));
-      data[off + 3] = Math.round(data[off + 3] * alphaFactor * 0.65);
+    const minThresh = dist === 1 ? featherThresholdMinRgb - 22 : featherThresholdMinRgb;
+    const chromaThresh = dist === 1 ? featherMaxChroma + 12 : featherMaxChroma;
+
+    if (minC >= minThresh && chroma <= chromaThresh) {
+      const lightnessRatio = clamp01((minC - minThresh) / Math.max(1, 250 - minThresh));
+      const neutralRatio = 1 - clamp01(chroma / Math.max(1, chromaThresh));
+      const spill = clamp01(lightnessRatio * (0.45 + 0.55 * neutralRatio));
+      const fadeWeight = dist === 1 ? 0.94 : 0.62;
+      const nextAlpha = Math.round(data[off + 3] * (1 - spill * fadeWeight));
+
+      if (nextAlpha <= 14) {
+        data[off + 3] = 0;
+        continue;
+      }
+
+      data[off + 3] = nextAlpha;
+      // Un-premultiply white JPEG halo spill so edge hue stays warm & saturated
+      const decontam = Math.min(0.68, spill * 0.72);
+      const denom = Math.max(0.32, 1 - decontam);
+      data[off] = Math.max(0, Math.min(255, Math.round((r - 255 * decontam) / denom)));
+      data[off + 1] = Math.max(0, Math.min(255, Math.round((g - 255 * decontam) / denom)));
+      data[off + 2] = Math.max(0, Math.min(255, Math.round((b - 255 * decontam) / denom)));
+    }
+  }
+
+  // Remove isolated 1px stray fringe specks floating in transparent air
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const off = idx * 4;
+      if (data[off + 3] === 0) continue;
+      let opaqueNeighbors = 0;
+      if (data[(idx - 1) * 4 + 3] > 24) opaqueNeighbors++;
+      if (data[(idx + 1) * 4 + 3] > 24) opaqueNeighbors++;
+      if (data[(idx - w) * 4 + 3] > 24) opaqueNeighbors++;
+      if (data[(idx + w) * 4 + 3] > 24) opaqueNeighbors++;
+      if (opaqueNeighbors === 0) {
+        data[off + 3] = 0;
+      }
     }
   }
 
@@ -207,10 +269,11 @@ function cropCanvasToOpaqueBounds(
 function detectCenterTransparentRect(
   data: Uint8ClampedArray,
   w: number,
-  h: number
+  h: number,
+  seedCenterY = 0.62
 ): { x: number; y: number; w: number; h: number } {
   const cx = Math.floor(w * 0.5);
-  const cy = Math.floor(h * 0.58);
+  const cy = Math.floor(h * seedCenterY);
 
   let left = cx;
   while (left > 0 && data[(cy * w + left) * 4 + 3] < 32) left--;
@@ -223,7 +286,7 @@ function detectCenterTransparentRect(
 
   // Fallback safe proportions if detection fails
   if (right - left < w * 0.35 || bottom - top < h * 0.35) {
-    return { x: 0.145, y: 0.255, w: 0.71, h: 0.62 };
+    return { x: 0.08, y: 0.34, w: 0.84, h: 0.62 };
   }
 
   return {
@@ -242,6 +305,140 @@ export async function processGameAssetTexture(
     const { canvas, ctx, imageData } = await loadImageData(url);
     const { data, width: w, height: h } = imageData;
     const total = w * h;
+
+    if (mode === 'raw') {
+      return { texture: Texture.from(canvas) };
+    }
+
+    if (mode === 'transparentCrop') {
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 14, 2);
+      return { texture: Texture.from(cropped.canvas) };
+    }
+
+    if (mode === 'skyBackdrop') {
+      // Crop bottom 3% strip so any edge margin from the sky JPG is cleanly removed
+      const cropH = Math.max(1, Math.floor(h * 0.97));
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = cropH;
+      const outCtx = out.getContext('2d');
+      if (outCtx) {
+        outCtx.drawImage(canvas, 0, 0, w, cropH, 0, 0, w, cropH);
+      }
+      return { texture: Texture.from(out) };
+    }
+
+    if (mode === 'sakuraBranches') {
+      const seeds = getBorderSeeds(w, h);
+      seeds.push([Math.floor(w * 0.5), Math.floor(h * 0.5)]);
+      floodFillBackground(
+        data,
+        w,
+        h,
+        (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const chroma = Math.max(r, g, b) - minC;
+          return minC >= 238 && chroma <= 14;
+        },
+        seeds,
+        215,
+        22
+      );
+      ctx.putImageData(imageData, 0, 0);
+      return { texture: Texture.from(canvas) };
+    }
+
+    if (mode === 'templeArchFrame') {
+      // Seed outer border, upper wooden archway opening (for Tiger + sky), and center 3x3 reel window
+      const seeds = getBorderSeeds(w, h);
+      const cx = Math.floor(w * 0.5);
+      // Upper archway opening seeds
+      for (let dy = -14; dy <= 14; dy += 7) {
+        for (let dx = -24; dx <= 24; dx += 8) {
+          seeds.push([cx + dx, Math.floor(h * 0.25) + dy]);
+        }
+      }
+      // Center 3x3 reel window seeds
+      const reelCy = Math.floor(h * 0.62);
+      for (let dy = -40; dy <= 40; dy += 10) {
+        for (let dx = -40; dx <= 40; dx += 10) {
+          seeds.push([cx + dx, reelCy + dy]);
+        }
+      }
+
+      floodFillBackground(
+        data,
+        w,
+        h,
+        (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const chroma = Math.max(r, g, b) - minC;
+          return minC >= 198 && chroma <= 24;
+        },
+        seeds,
+        176,
+        34
+      );
+
+      ctx.putImageData(imageData, 0, 0);
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
+      const cw = cropped.canvas.width;
+      const ch = cropped.canvas.height;
+
+      // Splice extra vertical height into the straight red wooden pilasters right above the gold cornice
+      // so the open archway matches the tall vaulted proportions of the official Fortune Tiger stage.
+      const bandTop = Math.floor(ch * 0.258);
+      const bandBottom = Math.floor(ch * 0.284);
+      const bandH = Math.max(8, bandBottom - bandTop);
+      const extraArchH = Math.round(ch * 0.11);
+
+      const extendedCanvas = document.createElement('canvas');
+      extendedCanvas.width = cw;
+      extendedCanvas.height = ch + extraArchH;
+      const extCtx = extendedCanvas.getContext('2d');
+      let finalCanvas = cropped.canvas;
+      if (extCtx) {
+        extCtx.drawImage(cropped.canvas, 0, 0, cw, bandTop, 0, 0, cw, bandTop);
+        extCtx.drawImage(
+          cropped.canvas,
+          0,
+          bandTop,
+          cw,
+          bandH,
+          0,
+          bandTop,
+          cw,
+          bandH + extraArchH
+        );
+        extCtx.drawImage(
+          cropped.canvas,
+          0,
+          bandBottom,
+          cw,
+          ch - bandBottom,
+          0,
+          bandBottom + extraArchH,
+          cw,
+          ch - bandBottom
+        );
+        finalCanvas = extendedCanvas;
+      }
+
+      const finalCtx = finalCanvas.getContext('2d');
+      const finalData = finalCtx
+        ? finalCtx.getImageData(0, 0, finalCanvas.width, finalCanvas.height).data
+        : data;
+      const innerRect = detectCenterTransparentRect(
+        finalData,
+        finalCanvas.width,
+        finalCanvas.height,
+        0.68
+      );
+      return {
+        texture: Texture.from(finalCanvas),
+        innerRect,
+      };
+    }
 
     if (mode === 'winHalo') {
       // Convert square golden starburst on white background into smooth additive golden radial halo

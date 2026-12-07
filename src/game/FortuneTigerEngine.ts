@@ -15,7 +15,6 @@ import {
   DESIGN_HEIGHT,
   DESIGN_WIDTH,
   formatBrlCurrency,
-  PAYLINE_COLORS,
   PAYLINES,
   REEL_PHYSICS,
   SYMBOL_DEFS,
@@ -36,6 +35,7 @@ import {
   MysteryRevealInfo,
   SlotEngineState,
   SpinApiResponse,
+  SpinHistoryEntry,
   SymbolId,
   WinningLineInfo,
   WinTier,
@@ -90,7 +90,6 @@ export class FortuneTigerEngine {
   private readonly options: FortuneTigerEngineOptions;
   private app: Application | null = null;
   private textures: Record<string, Texture> = {};
-  private frameInnerRect = { x: 0.145, y: 0.255, w: 0.71, h: 0.62 };
   private sound: SoundEngine;
 
   private rootContainer = new Container();
@@ -108,8 +107,11 @@ export class FortuneTigerEngine {
   private coins: CoinParticle[] = [];
   private coinBursts: CoinBurstFx[] = [];
 
-  // Mascot & Pagoda
+  // Mascot & Temple Arch Frame
   private tigerRig: TigerSkeletonRig | null = null;
+  private templeFrameInnerRect = { x: 0.08, y: 0.34, w: 0.84, h: 0.62 };
+  private frameBounds = { x: 0, y: 24, w: DESIGN_WIDTH, h: 666 };
+  private footerTopY = 688;
 
   // Reels & Grid
   private reelColumns: ReelColumn[] = [];
@@ -133,8 +135,9 @@ export class FortuneTigerEngine {
   private winningCellCoords = new Set<string>();
   private paylineAnimTime = 0;
 
-  // Centered inline grid win callout (for standard/LDW wins like original)
+  // Floating 3D gold win rollup directly over winning reels (no dark box!)
   private gridWinCalloutContainer = new Container();
+  private gridWinGlowSprite: Sprite | null = null;
   private gridWinCalloutLabel!: Text;
   private gridWinCalloutValue!: Text;
 
@@ -143,18 +146,19 @@ export class FortuneTigerEngine {
   private balanceText!: Text;
   private betText!: Text;
   private winText!: Text;
+  private winLabelText!: Text;
+  private winShieldIcon!: Graphics;
+  private radialGlowTexture: Texture | null = null;
   private spinBtnContainer = new Container();
-  private spinSwirlContainer = new Container();
-  private spinSwirlGfx = new Graphics();
-  private spinSwirlAngle = 0;
+  private spinCorePulseGfx = new Graphics();
   private minusBtnContainer!: Container;
   private plusBtnContainer!: Container;
   private turboBtnContainer!: Container;
   private turboRingGfx = new Graphics();
   private autoBtnContainer!: Container;
   private autoRingGfx = new Graphics();
-  private soundHudContainer = new Container();
-  private soundHudIconGfx = new Graphics();
+  private menuSoundBtnBg = new Graphics();
+  private menuSoundBtnLabel!: Text;
   private modalSoundBtnBg = new Graphics();
   private modalSoundBtnLabel!: Text;
 
@@ -178,8 +182,13 @@ export class FortuneTigerEngine {
     doneResolver: null,
   };
 
-  // Modal
+  // Modals: Paytable, Quick Menu (≡), Round History (Troféu)
   private paytableModalContainer = new Container();
+  private menuModalContainer = new Container();
+  private historyModalContainer = new Container();
+  private historyRowsContainer = new Container();
+  private historyEmptyText!: Text;
+  private spinHistory: SpinHistoryEntry[] = [];
 
   // State & lifecycle
   private resizeObserver: ResizeObserver | null = null;
@@ -195,20 +204,22 @@ export class FortuneTigerEngine {
   private engineState: SlotEngineState = 'IDLE';
   private isSpinning = false;
   private paytableOpen = false;
+  private menuOpen = false;
+  private historyOpen = false;
   private elapsedTime = 0;
   private shakeIntensity = 0;
   private baseSceneX = 0;
   private baseSceneY = 0;
 
-  // 9:16 Stage Grid Geometry (updated dynamically from processed gridFrame opening)
+  // Edge-to-edge 9:16 Stage Grid Geometry (Side columns: 22px each, Reels: 496x408)
   private gridCenterX = 270;
-  private gridCenterY = 452;
-  private gridWinW = 368;
-  private gridWinH = 294;
+  private gridCenterY = 482;
+  private gridWinW = 496;
+  private gridWinH = 408;
   private reelCenterX = 270;
-  private reelCenterY = 468;
-  private colWidth = 368 / 3;
-  private rowHeight = 294 / 3;
+  private reelCenterY = 482;
+  private colWidth = 496 / 3;
+  private rowHeight = 408 / 3;
 
   constructor(host: HTMLElement, options: FortuneTigerEngineOptions = {}) {
     this.host = host;
@@ -219,6 +230,7 @@ export class FortuneTigerEngine {
     const requestedBet = options.initialBetCents ?? 1000;
     const foundIdx = BET_LEVELS_CENTS.indexOf(requestedBet);
     this.betIndex = foundIdx >= 0 ? foundIdx : 2;
+    this.spinHistory = [...(options.initialHistory ?? [])].slice(0, 20);
   }
 
   public async init(): Promise<void> {
@@ -254,22 +266,25 @@ export class FortuneTigerEngine {
       this.host.innerHTML = '';
       this.host.appendChild(app.canvas);
 
-      // Load and cleanly alpha-cutout all 13 JPG assets into GPU textures
+      // Load and cleanly process all game assets into GPU textures
       const assetTasks: Array<{
         key: keyof typeof ASSET_URLS;
         mode: Parameters<typeof processGameAssetTexture>[1];
       }> = [
         { key: 'wild', mode: 'symbolStrictOuter' },
-        { key: 'ingot', mode: 'symbol' },
-        { key: 'ruyi', mode: 'symbol' },
-        { key: 'pouch', mode: 'symbol' },
-        { key: 'envelope', mode: 'symbol' },
+        { key: 'ingot', mode: 'symbolStrictOuter' },
+        { key: 'ruyi', mode: 'transparentCrop' },
+        { key: 'pouch', mode: 'symbolStrictOuter' },
+        { key: 'envelope', mode: 'symbolStrictOuter' },
         { key: 'firecracker', mode: 'symbol' },
-        { key: 'orange', mode: 'symbol' },
+        { key: 'orange', mode: 'symbolStrictOuter' },
         { key: 'mysteryCard', mode: 'symbolStrictOuter' },
+        { key: 'skyBackdrop', mode: 'skyBackdrop' },
+        { key: 'sakuraCorners', mode: 'sakuraBranches' },
+        { key: 'templeArchFrame', mode: 'templeArchFrame' },
         { key: 'tigerMascot', mode: 'tigerMascot' },
-        { key: 'pagodaStage', mode: 'pagodaArch' },
-        { key: 'gridFrame', mode: 'gridFrame' },
+        { key: 'crimsonFooterUi', mode: 'raw' },
+        { key: 'tigerSpinSphere', mode: 'symbolStrictOuter' },
         { key: 'winHalo', mode: 'winHalo' },
         { key: 'coinBurst', mode: 'coinBurst' },
       ];
@@ -290,8 +305,8 @@ export class FortuneTigerEngine {
 
       for (const { key, res } of loaded) {
         this.textures[key] = res.texture;
-        if (key === 'gridFrame' && res.innerRect) {
-          this.frameInnerRect = res.innerRect;
+        if (key === 'templeArchFrame' && res.innerRect) {
+          this.templeFrameInnerRect = res.innerRect;
         }
       }
 
@@ -308,6 +323,8 @@ export class FortuneTigerEngine {
       this.buildHudLayer();
       this.buildWinOverlayLayer();
       this.buildPaytableModalLayer();
+      this.buildMenuModalLayer();
+      this.buildHistoryModalLayer();
 
       this.resizeStage();
       this.resizeObserver = new ResizeObserver(() => this.resizeStage());
@@ -322,6 +339,14 @@ export class FortuneTigerEngine {
       this.initialized = true;
       this.syncSoundVisuals();
       this.syncBetButtonsState();
+      this.refitHudTexts();
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        void document.fonts.ready.then(() => {
+          if (!this.destroyed) {
+            this.refitHudTexts();
+          }
+        });
+      }
     } catch (err) {
       try {
         app.destroy({ removeView: true }, { children: true });
@@ -335,10 +360,19 @@ export class FortuneTigerEngine {
     }
   }
 
+  private refitHudTexts(): void {
+    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 126);
+    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 126);
+    this.updateWinPillDisplay(this.rollup.active ? this.rollup.currentCents : 0);
+    if (this.marqueeText) {
+      this.setFittedText(this.marqueeText, this.marqueeText.text, 430);
+    }
+  }
+
   public setBalanceCents(nextBalanceCents: number): void {
     this.balanceCents = Math.max(0, Math.round(nextBalanceCents));
     if (this.balanceText && !this.destroyed) {
-      this.balanceText.text = formatBrlCurrency(this.balanceCents);
+      this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 126);
     }
   }
 
@@ -374,6 +408,15 @@ export class FortuneTigerEngine {
       this.tigerRig = null;
     }
 
+    if (this.radialGlowTexture) {
+      try {
+        this.radialGlowTexture.destroy(true);
+      } catch {
+        // Ignore
+      }
+      this.radialGlowTexture = null;
+    }
+
     for (const tex of Object.values(this.textures)) {
       try {
         tex.destroy(true);
@@ -404,17 +447,29 @@ export class FortuneTigerEngine {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    if (e.code === 'Escape' && this.paytableOpen) {
-      e.preventDefault();
-      this.togglePaytable(false);
-      return;
+    if (e.code === 'Escape') {
+      if (this.paytableOpen) {
+        e.preventDefault();
+        this.togglePaytable(false);
+        return;
+      }
+      if (this.menuOpen) {
+        e.preventDefault();
+        this.toggleMenu(false);
+        return;
+      }
+      if (this.historyOpen) {
+        e.preventDefault();
+        this.toggleHistory(false);
+        return;
+      }
     }
 
     if (e.code === 'Space') {
       e.preventDefault();
       if (this.rollup.active) {
         this.skipRollup();
-      } else if (!this.paytableOpen && !this.isSpinning) {
+      } else if (!this.paytableOpen && !this.menuOpen && !this.historyOpen && !this.isSpinning) {
         this.handleSpinPress();
       }
     }
@@ -493,90 +548,113 @@ export class FortuneTigerEngine {
     }
   }
 
+  private getSmoothRadialGlowTexture(): Texture {
+    if (this.radialGlowTexture) return this.radialGlowTexture;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const half = size * 0.5;
+      const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+      grad.addColorStop(0, 'rgba(255, 251, 204, 0.96)');
+      grad.addColorStop(0.32, 'rgba(255, 222, 89, 0.72)');
+      grad.addColorStop(0.68, 'rgba(245, 158, 11, 0.28)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+    }
+    this.radialGlowTexture = Texture.from(canvas);
+    return this.radialGlowTexture;
+  }
+
   private buildBackgroundLayer(): void {
     const bgLayer = this.layers.getLayer(LayerZ.BACKGROUND);
 
-    // 1. Deep ruby-red radial temple background
-    const rubyGrad = new FillGradient({
-      type: 'radial',
-      center: { x: 0.5, y: 0.22 },
-      innerRadius: 0.04,
-      outerCenter: { x: 0.5, y: 0.35 },
-      outerRadius: 0.88,
-      colorStops: [
-        { offset: 0, color: 0xdc2626 },
-        { offset: 0.34, color: 0x8b0a15 },
-        { offset: 0.72, color: 0x52040b },
-        { offset: 1, color: 0x290205 },
-      ],
-    });
-    const bgRect = new Graphics();
-    bgRect.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill(rubyGrad);
-    bgLayer.addChild(bgRect);
-
-    // 2. Subtle ornamental sunburst rays & temple lattice rings behind mascot
-    const ornamentGfx = new Graphics();
-    const rayCx = DESIGN_WIDTH * 0.5;
-    const rayCy = 152;
-    const numRays = 18;
-    for (let i = 0; i < numRays; i++) {
-      const a1 = (i / numRays) * Math.PI * 2;
-      const a2 = a1 + (Math.PI / numRays) * 0.55;
-      const rOuter = 360;
-      ornamentGfx
-        .moveTo(rayCx, rayCy)
-        .lineTo(rayCx + Math.cos(a1) * rOuter, rayCy + Math.sin(a1) * rOuter)
-        .lineTo(rayCx + Math.cos(a2) * rOuter, rayCy + Math.sin(a2) * rOuter)
-        .closePath()
-        .fill({ color: 0xfbbf24, alpha: 0.055 });
-    }
-    // Delicate concentric temple medallions
-    ornamentGfx
-      .circle(rayCx, rayCy, 148)
-      .stroke({ width: 1.5, color: 0xfde68a, alpha: 0.14 })
-      .circle(rayCx, rayCy, 182)
-      .stroke({ width: 1, color: 0xfbbf24, alpha: 0.1 });
-    bgLayer.addChild(ornamentGfx);
-
-    // 3. Emerald temple roof & cherry blossoms integrated cleanly at top
-    const pagodaTex = this.textures.pagodaStage;
-    if (pagodaTex) {
-      const pagoda = new Sprite(pagodaTex);
-      pagoda.anchor.set(0.5, 0);
-      const targetPagodaW = DESIGN_WIDTH + 34;
-      const pScale = targetPagodaW / Math.max(1, pagodaTex.width);
-      pagoda.scale.set(pScale);
-      pagoda.position.set(DESIGN_WIDTH * 0.5, -4);
-      bgLayer.addChild(pagoda);
+    // Pre-compute exact 3D templeArchFrame placement so sky, tiger, reels & footer align seamlessly
+    const frameTex = this.textures.templeArchFrame;
+    if (frameTex) {
+      const targetW = DESIGN_WIDTH + 6;
+      const frameTopY = 26;
+      const frameBottomY = 688;
+      const frameH = frameBottomY - frameTopY;
+      this.frameBounds = {
+        x: (DESIGN_WIDTH - targetW) * 0.5,
+        y: frameTopY,
+        w: targetW,
+        h: frameH,
+      };
+      this.footerTopY = frameBottomY - 2;
     }
 
-    // 4. Warm crimson lower mist to blend pagoda pillars softly into 3x3 frame
-    const mistGrad = new FillGradient({
+    // 1. Base ruby-crimson stage underneath reels/HUD
+    const baseRect = new Graphics();
+    baseRect.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill(0x5a0606);
+    bgLayer.addChild(baseRect);
+
+    // 2. Top Header: Vibrant Sky Blue + Delicate Sakura Blossom Branches in upper corners
+    const skyClipH = Math.max(296, this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y + 8);
+    const skyClipMask = new Graphics();
+    skyClipMask.rect(0, 0, DESIGN_WIDTH, skyClipH).fill(0xffffff);
+    bgLayer.addChild(skyClipMask);
+
+    const skyContainer = new Container();
+    skyContainer.mask = skyClipMask;
+    bgLayer.addChild(skyContainer);
+
+    const skyGrad = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 'rgba(92, 5, 13, 0)' },
-        { offset: 1, color: 'rgba(66, 3, 9, 0.92)' },
+        { offset: 0, color: 0x62aef6 },
+        { offset: 0.65, color: 0x91ccf9 },
+        { offset: 1, color: 0xbae0fd },
       ],
     });
-    const mist = new Graphics();
-    mist.rect(0, 195, DESIGN_WIDTH, 110).fill(mistGrad);
-    bgLayer.addChild(mist);
+    const skyBase = new Graphics();
+    skyBase.rect(0, 0, DESIGN_WIDTH, skyClipH + 10).fill(skyGrad);
+    skyContainer.addChild(skyBase);
 
-    // 5. 20 floating golden embers
-    for (let i = 0; i < 20; i++) {
+    const skyTex = this.textures.skyBackdrop;
+    if (skyTex) {
+      const skySprite = new Sprite(skyTex);
+      skySprite.anchor.set(0.5, 0);
+      const scale = Math.max(
+        DESIGN_WIDTH / Math.max(1, skyTex.width),
+        skyClipH / Math.max(1, skyTex.height)
+      );
+      skySprite.scale.set(scale);
+      skySprite.position.set(DESIGN_WIDTH * 0.5, 0);
+      skySprite.alpha = 0.96;
+      skyContainer.addChild(skySprite);
+    }
+
+    // Pink cherry blossom (sakura) branches framing top-left and top-right corners
+    const sakuraTex = this.textures.sakuraCorners;
+    if (sakuraTex) {
+      const sakuraSprite = new Sprite(sakuraTex);
+      sakuraSprite.anchor.set(0.5, 0);
+      const sScale = DESIGN_WIDTH / Math.max(1, sakuraTex.width);
+      sakuraSprite.scale.set(sScale);
+      sakuraSprite.position.set(DESIGN_WIDTH * 0.5, -2);
+      skyContainer.addChild(sakuraSprite);
+    }
+
+    // Warm golden ambient embers floating across the stage
+    for (let i = 0; i < 12; i++) {
       const ember = new Graphics();
-      const radius = 1.4 + (i % 3) * 0.9;
+      const radius = 1.3 + (i % 3) * 0.75;
       ember
         .circle(0, 0, radius)
-        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfb923c, alpha: 0.62 });
+        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfef08a, alpha: 0.45 });
       ember.position.set((i * 53) % DESIGN_WIDTH, (i * 87) % DESIGN_HEIGHT);
       bgLayer.addChild(ember);
       this.embers.push({
         gfx: ember,
-        speedY: 0.02 + (i % 5) * 0.009,
-        driftX: ((i % 3) - 1) * 0.012 + 0.006,
+        speedY: 0.016 + (i % 5) * 0.007,
+        driftX: ((i % 3) - 1) * 0.01 + 0.004,
         phase: i * 0.68,
       });
     }
@@ -585,13 +663,24 @@ export class FortuneTigerEngine {
   private buildMascotAndPagodaLayers(): void {
     const mascotLayer = this.layers.getLayer(LayerZ.MASCOT);
     const tigerTex = this.textures.tigerMascot;
-    const desiredTigerHeight = 236;
+
+    // Position the Tiger mascot cleanly inside the open wooden archway above the gold cornice
+    const archBottomY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
+    const archPeakY = this.frameBounds.y + this.frameBounds.h * 0.175;
+    const openArchH = Math.max(104, archBottomY - archPeakY);
+    const desiredTigerHeight = Math.min(182, openArchH * 1.38);
     const tigerScale = tigerTex
       ? desiredTigerHeight / Math.max(1, tigerTex.height)
-      : 0.52;
+      : 0.32;
 
-    // Prominent, crisp, high-contrast tiger centered right above the temple frame
-    this.tigerRig = new TigerSkeletonRig(tigerTex, 270, 148, tigerScale);
+    const tigerCenterY = archBottomY - desiredTigerHeight * 0.29;
+    this.tigerRig = new TigerSkeletonRig(tigerTex, 278, tigerCenterY, tigerScale);
+
+    // Clip lower torso cleanly at the horizontal gold cornice so it never peeks behind reels
+    const tigerClip = new Graphics();
+    tigerClip.rect(0, 0, DESIGN_WIDTH, archBottomY + 2).fill(0xffffff);
+    mascotLayer.addChild(tigerClip);
+    this.tigerRig.mask = tigerClip;
     mascotLayer.addChild(this.tigerRig);
   }
 
@@ -601,86 +690,64 @@ export class FortuneTigerEngine {
     const gridLayer = this.layers.getLayer(LayerZ.GRID_FRAME);
     const paylinesLayer = this.layers.getLayer(LayerZ.PAYLINES);
 
-    // Compute exact grid frame scaling & inner window coordinates
-    const frameTex = this.textures.gridFrame;
-    const targetFrameW = 516;
-    const rawW = Math.max(1, frameTex?.width || 650);
-    const rawH = Math.max(1, frameTex?.height || 680);
-    const frameScaleX = targetFrameW / rawW;
-    const naturalH = rawH * frameScaleX;
-    const maxFrameH = 446;
-    const frameScaleY = naturalH > maxFrameH ? maxFrameH / rawH : frameScaleX;
-    const actualFrameW = rawW * frameScaleX;
-    const actualFrameH = rawH * frameScaleY;
-
-    this.gridCenterX = DESIGN_WIDTH * 0.5;
-    this.gridCenterY = 452;
-
-    const frameTopX = this.gridCenterX - actualFrameW * 0.5;
-    const frameTopY = this.gridCenterY - actualFrameH * 0.5;
-
-    // Expand reel window 3px under frame inner bevel so no hairline gap ever shows
-    const bleed = 3;
-    const startX = frameTopX + this.frameInnerRect.x * actualFrameW - bleed;
-    const startY = frameTopY + this.frameInnerRect.y * actualFrameH - bleed;
-    this.gridWinW = this.frameInnerRect.w * actualFrameW + bleed * 2;
-    this.gridWinH = this.frameInnerRect.h * actualFrameH + bleed * 2;
-    this.reelCenterX = startX + this.gridWinW * 0.5;
-    this.reelCenterY = startY + this.gridWinH * 0.5;
+    // Align 3x3 reels precisely to the transparent center window of the 3D templeArchFrame
+    const ir = this.templeFrameInnerRect;
+    const startX = this.frameBounds.x + ir.x * this.frameBounds.w;
+    const startY = this.frameBounds.y + ir.y * this.frameBounds.h;
+    this.gridWinW = ir.w * this.frameBounds.w;
+    this.gridWinH = ir.h * this.frameBounds.h;
+    this.gridCenterX = startX + this.gridWinW * 0.5;
+    this.gridCenterY = startY + this.gridWinH * 0.5;
+    this.reelCenterX = this.gridCenterX;
+    this.reelCenterY = this.gridCenterY;
     this.colWidth = this.gridWinW / 3;
     this.rowHeight = this.gridWinH / 3;
 
-    // 1. Bright cream / soft warm gold reel background gradient (matches original PG Soft)
-    const reelCreamGrad = new FillGradient({
+    // 1. Official warm sandy-beige reel background (#DEC1A2 -> #D7B694 -> #C79E77)
+    const sandyBgGrad = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 0xe6bc68 },
-        { offset: 0.14, color: 0xfdf0c6 },
-        { offset: 0.5, color: 0xfff9e2 },
-        { offset: 0.86, color: 0xf9e5a6 },
-        { offset: 1, color: 0xddb058 },
+        { offset: 0, color: 0xdec1a2 },
+        { offset: 0.5, color: 0xd7b694 },
+        { offset: 1, color: 0xc79e77 },
       ],
     });
     const wellBg = new Graphics();
-    wellBg
-      .roundRect(startX - 2, startY - 2, this.gridWinW + 4, this.gridWinH + 4, 8)
-      .fill(reelCreamGrad);
+    wellBg.rect(startX - 4, startY - 4, this.gridWinW + 8, this.gridWinH + 8).fill(sandyBgGrad);
     reelsLayer.addChild(wellBg);
 
-    // Subtle per-column radial sheen + thin shiny gold vertical dividers
-    const dividersGfx = new Graphics();
-    for (let divIdx = 1; divIdx <= 2; divIdx++) {
-      const dx = startX + divIdx * this.colWidth;
-      // Soft dark-gold groove shadow
-      dividersGfx
-        .moveTo(dx, startY)
-        .lineTo(dx, startY + this.gridWinH)
-        .stroke({ width: 3.5, color: 0x92400e, alpha: 0.22 });
-      // Metallic gold core
-      dividersGfx
-        .moveTo(dx, startY)
-        .lineTo(dx, startY + this.gridWinH)
-        .stroke({ width: 2, color: 0xeab308, alpha: 0.9 });
-      // Bright highlight hairline
-      dividersGfx
-        .moveTo(dx - 0.5, startY)
-        .lineTo(dx - 0.5, startY + this.gridWinH)
-        .stroke({ width: 0.9, color: 0xfef9c3, alpha: 0.95 });
-    }
-    reelsLayer.addChild(dividersGfx);
-
-    // 2. Mask placed cleanly in LayerZ.REEL_MASK
+    // 2. Mask placed cleanly in maskLayer so only 3x3 reel window renders
     const reelMask = new Graphics();
-    reelMask.roundRect(startX, startY, this.gridWinW, this.gridWinH, 6).fill(0xffffff);
+    reelMask.rect(startX - 2, startY - 2, this.gridWinW + 4, this.gridWinH + 4).fill(0xffffff);
     maskLayer.addChild(reelMask);
 
     const maskedReelsContainer = new Container();
     maskedReelsContainer.mask = reelMask;
     reelsLayer.addChild(maskedReelsContainer);
 
-    // Win radial halo layer BEHIND the symbols inside the clipped 3x3 reel box
+    // Thin vertical gold-bronze dividers between columns
+    const dividersGfx = new Graphics();
+    for (let divIdx = 1; divIdx <= 2; divIdx++) {
+      const dx = startX + divIdx * this.colWidth;
+      dividersGfx
+        .beginPath()
+        .moveTo(dx, startY)
+        .lineTo(dx, startY + this.gridWinH)
+        .stroke({ width: 3.5, color: 0x5c2808, alpha: 0.16 })
+        .beginPath()
+        .moveTo(dx, startY)
+        .lineTo(dx, startY + this.gridWinH)
+        .stroke({ width: 2, color: 0xb8860b, alpha: 0.78 })
+        .beginPath()
+        .moveTo(dx - 0.6, startY)
+        .lineTo(dx - 0.6, startY + this.gridWinH)
+        .stroke({ width: 0.8, color: 0xfef3c7, alpha: 0.65 });
+    }
+    maskedReelsContainer.addChild(dividersGfx);
+
+    // Soft circular win halos BEHIND winning symbols inside clipped reel window
     maskedReelsContainer.addChild(this.winCellHalosLayer);
 
     const initialMatrix: Matrix3x3 = [
@@ -704,15 +771,15 @@ export class FortuneTigerEngine {
       this.reelColumns.push(reelCol);
     }
 
-    // 3. Soft inner edge shadows along top, bottom, left, right of the 3x3 cream window
+    // 3. Soft inner top & bottom shadows along reel perimeter matching official reference
     const innerShadowGfx = new Graphics();
     const topShadow = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 'rgba(69, 26, 3, 0.42)' },
-        { offset: 1, color: 'rgba(69, 26, 3, 0)' },
+        { offset: 0, color: 'rgba(72, 28, 6, 0.34)' },
+        { offset: 1, color: 'rgba(72, 28, 6, 0)' },
       ],
     });
     const botShadow = new FillGradient({
@@ -720,45 +787,29 @@ export class FortuneTigerEngine {
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 'rgba(69, 26, 3, 0)' },
-        { offset: 1, color: 'rgba(69, 26, 3, 0.38)' },
+        { offset: 0, color: 'rgba(72, 28, 6, 0)' },
+        { offset: 1, color: 'rgba(72, 28, 6, 0.3)' },
       ],
     });
-    const leftShadow = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 1, y: 0 },
-      colorStops: [
-        { offset: 0, color: 'rgba(69, 26, 3, 0.28)' },
-        { offset: 1, color: 'rgba(69, 26, 3, 0)' },
-      ],
-    });
-    const rightShadow = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 1, y: 0 },
-      colorStops: [
-        { offset: 0, color: 'rgba(69, 26, 3, 0)' },
-        { offset: 1, color: 'rgba(69, 26, 3, 0.28)' },
-      ],
-    });
-    innerShadowGfx.rect(startX, startY, this.gridWinW, 18).fill(topShadow);
-    innerShadowGfx.rect(startX, startY + this.gridWinH - 16, this.gridWinW, 16).fill(botShadow);
-    innerShadowGfx.rect(startX, startY, 12, this.gridWinH).fill(leftShadow);
-    innerShadowGfx.rect(startX + this.gridWinW - 12, startY, 12, this.gridWinH).fill(rightShadow);
+    innerShadowGfx.rect(startX, startY, this.gridWinW, 20).fill(topShadow);
+    innerShadowGfx.rect(startX, startY + this.gridWinH - 18, this.gridWinW, 18).fill(botShadow);
     reelsLayer.addChild(innerShadowGfx);
 
-    // 4. Ornate golden-red dragon 3x3 frame overlay
+    // 4. 3D Painted Temple Arch Roof + Red Side Pillars with Payline Numbers (fallback vector frame if texture missing)
+    const frameTex = this.textures.templeArchFrame;
     if (frameTex) {
-      const gridFrame = new Sprite(frameTex);
-      gridFrame.anchor.set(0.5);
-      gridFrame.position.set(this.gridCenterX, this.gridCenterY);
-      gridFrame.scale.set(frameScaleX, frameScaleY);
-      gridLayer.addChild(gridFrame);
+      const frameSprite = new Sprite(frameTex);
+      frameSprite.position.set(this.frameBounds.x, this.frameBounds.y);
+      frameSprite.width = this.frameBounds.w;
+      frameSprite.height = this.frameBounds.h;
+      gridLayer.addChild(frameSprite);
+    } else {
+      this.buildSideColumnsAndFrame(gridLayer, 22, startY, this.gridWinH);
+      this.buildPaylineNumberMarkers(gridLayer, 22, startY);
     }
 
-    // Subtle payline number badges (1, 2, 3, 4, 5) on outer pillar edges
-    this.buildPaylineNumberMarkers(gridLayer, startX, startY);
+    // 5. Gold Trophy history button at bottom-right corner of grid
+    this.buildGridTrophyButton(gridLayer, startY + this.gridWinH - 14);
 
     // Sticky locked cells layer & golden sticky frames
     gridLayer.addChild(this.stickySpritesLayer);
@@ -768,95 +819,260 @@ export class FortuneTigerEngine {
     this.suspenseFrameGfx.visible = false;
     gridLayer.addChild(this.suspenseFrameGfx);
 
-    // Floating "TIGRE DA SORTE" emblem + target symbol icon
+    // Keep featureEmblemContainer invisible (status communicated cleanly via crimson ticker)
     this.buildFeatureEmblem(gridLayer);
 
-    // Winning payline beams & pulsing cell outlines
+    // Winning payline subtle glow & cell highlights (strictly inside reel box)
+    const paylineMask = new Graphics();
+    paylineMask.rect(startX, startY, this.gridWinW, this.gridWinH).fill(0xffffff);
+    paylinesLayer.addChild(paylineMask);
+    this.paylinesGfx.mask = paylineMask;
     paylinesLayer.addChild(this.paylinesGfx);
 
-    // Centered bold gold win value over grid (for normal/LDW wins)
+    // Floating 3D golden win callout directly over the winning symbols (no dark box)
     this.buildGridWinCallout(paylinesLayer);
+  }
+
+  private buildSideColumnsAndFrame(
+    gridLayer: Container,
+    sideColW: number,
+    startY: number,
+    gridH: number
+  ): void {
+    const colGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 1, y: 0 },
+      colorStops: [
+        { offset: 0, color: 0x540404 },
+        { offset: 0.35, color: 0xb91c1c },
+        { offset: 0.6, color: 0xdc2626 },
+        { offset: 1, color: 0x5c0505 },
+      ],
+    });
+    const goldRingGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 1, y: 0 },
+      colorStops: [
+        { offset: 0, color: 0x92400e },
+        { offset: 0.45, color: 0xffe082 },
+        { offset: 0.72, color: 0xf59e0b },
+        { offset: 1, color: 0x78350f },
+      ],
+    });
+    const trimGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0xfff59d },
+        { offset: 0.48, color: 0xffb300 },
+        { offset: 1, color: 0xa16207 },
+      ],
+    });
+
+    const g = new Graphics();
+
+    g.rect(0, startY - 6, DESIGN_WIDTH, 6.5)
+      .fill(trimGrad)
+      .stroke({ width: 1, color: 0x451a03, alpha: 0.8 });
+    g.rect(0, startY + gridH - 0.5, DESIGN_WIDTH, 6)
+      .fill(trimGrad)
+      .stroke({ width: 1, color: 0x451a03, alpha: 0.8 });
+
+    for (const x of [0, DESIGN_WIDTH - sideColW]) {
+      g.rect(x, startY - 4, sideColW, gridH + 8)
+        .fill(colGrad)
+        .stroke({ width: 1, color: 0x3e1204, alpha: 0.85 });
+
+      const innerEdgeX = x === 0 ? sideColW - 1.2 : x + 1.2;
+      g.beginPath()
+        .moveTo(innerEdgeX, startY)
+        .lineTo(innerEdgeX, startY + gridH)
+        .stroke({ width: 2, color: 0xffd54f, alpha: 0.92 });
+
+      for (const ringY of [startY - 3, startY + gridH * 0.5 - 4, startY + gridH - 7]) {
+        g.beginPath()
+          .roundRect(x - 1, ringY, sideColW + 2, 9, 4)
+          .fill(goldRingGrad)
+          .stroke({ width: 1, color: 0x451a03, alpha: 0.82 });
+      }
+    }
+
+    gridLayer.addChild(g);
   }
 
   private buildPaylineNumberMarkers(
     gridLayer: Container,
-    startX: number,
+    sideColW: number,
     startY: number
   ): void {
-    const markers: Array<{ num: string; y: number; side: 'left' | 'right' | 'both' }> = [
-      { num: '4', y: startY + this.rowHeight * 0.16, side: 'left' },
-      { num: '2', y: startY + this.rowHeight * 0.5, side: 'both' },
-      { num: '1', y: startY + this.rowHeight * 1.5, side: 'both' },
-      { num: '3', y: startY + this.rowHeight * 2.5, side: 'both' },
-      { num: '5', y: startY + this.rowHeight * 2.84, side: 'left' },
+    // Exact PG Soft Fortune Tiger layout: Left (top->bottom): 4, 2, 1, 3, 5 | Right (top->bottom): 5, 2, 1, 3, 4
+    const leftNums: Array<{ num: string; y: number }> = [
+      { num: '4', y: startY + this.rowHeight * 0.22 },
+      { num: '2', y: startY + this.rowHeight * 0.58 },
+      { num: '1', y: startY + this.rowHeight * 1.5 },
+      { num: '3', y: startY + this.rowHeight * 2.42 },
+      { num: '5', y: startY + this.rowHeight * 2.78 },
+    ];
+    const rightNums: Array<{ num: string; y: number }> = [
+      { num: '5', y: startY + this.rowHeight * 0.22 },
+      { num: '2', y: startY + this.rowHeight * 0.58 },
+      { num: '1', y: startY + this.rowHeight * 1.5 },
+      { num: '3', y: startY + this.rowHeight * 2.42 },
+      { num: '4', y: startY + this.rowHeight * 2.78 },
     ];
 
-    for (const m of markers) {
-      const sides: Array<'left' | 'right'> = m.side === 'both' ? ['left', 'right'] : [m.side];
-      for (const s of sides) {
-        const badgeX = s === 'left' ? startX - 18 : startX + this.gridWinW + 18;
-        const badge = new Graphics();
-        badge
-          .circle(badgeX, m.y, 10)
-          .fill(0x7f0912)
-          .stroke({ width: 1.4, color: 0xfbbf24, alpha: 0.92 });
-        gridLayer.addChild(badge);
-
-        const label = new Text({
-          text: m.num,
-          style: {
-            fontFamily: 'Plus Jakarta Sans, sans-serif',
-            fontSize: 10.5,
-            fontWeight: '800',
-            fill: 0xfef3c7,
+    const renderNum = (num: string, x: number, y: number) => {
+      const label = new Text({
+        text: num,
+        style: {
+          fontFamily: 'Cinzel, serif',
+          fontSize: 13.5,
+          fontWeight: '800',
+          fill: 0xffe57f,
+          stroke: { color: 0x3e1204, width: 3.5 },
+          dropShadow: {
+            color: 0x000000,
+            alpha: 0.65,
+            blur: 2,
+            distance: 1.2,
+            angle: Math.PI / 6,
           },
-        });
-        label.anchor.set(0.5);
-        label.position.set(badgeX, m.y + 0.5);
-        gridLayer.addChild(label);
-      }
-    }
+        },
+      });
+      label.anchor.set(0.5);
+      label.position.set(x, y);
+      gridLayer.addChild(label);
+    };
+
+    for (const item of leftNums) renderNum(item.num, sideColW * 0.5, item.y);
+    for (const item of rightNums) renderNum(item.num, DESIGN_WIDTH - sideColW * 0.5, item.y);
+  }
+
+  private buildGridTrophyButton(gridLayer: Container, cy: number): void {
+    const cx = DESIGN_WIDTH - 22;
+    const btn = new Container();
+    btn.position.set(cx, cy);
+    btn.eventMode = 'static';
+    btn.cursor = 'pointer';
+    btn.hitArea = new Circle(0, 0, 20);
+
+    const rimGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0xfff59d },
+        { offset: 0.5, color: 0xffb300 },
+        { offset: 1, color: 0x8d4e03 },
+      ],
+    });
+
+    const bg = new Graphics();
+    bg.circle(0, 1.5, 16).fill({ color: 0x090102, alpha: 0.62 });
+    bg.circle(0, 0, 15)
+      .fill(0x4a0408)
+      .stroke({ width: 2, color: 0xffd54f, alpha: 0.96 });
+    btn.addChild(bg);
+
+    // Crisp golden trophy icon
+    const icon = new Graphics();
+    icon
+      .beginPath()
+      .moveTo(-6, -6.5)
+      .lineTo(6, -6.5)
+      .lineTo(4, 1)
+      .lineTo(-4, 1)
+      .closePath()
+      .fill(rimGrad);
+    icon
+      .beginPath()
+      .moveTo(-6, -5)
+      .lineTo(-8.5, -5)
+      .lineTo(-8.5, -1.5)
+      .lineTo(-5, 0)
+      .stroke({ width: 1.4, color: 0xffd54f });
+    icon
+      .beginPath()
+      .moveTo(6, -5)
+      .lineTo(8.5, -5)
+      .lineTo(8.5, -1.5)
+      .lineTo(5, 0)
+      .stroke({ width: 1.4, color: 0xffd54f });
+    icon.beginPath().rect(-1.5, 1, 3, 4.5).fill(0xffb300);
+    icon.beginPath().roundRect(-4.5, 5, 9, 2.5, 1).fill(0xffe082);
+    btn.addChild(icon);
+
+    btn.on('pointerdown', () => btn.scale.set(0.9));
+    btn.on('pointerup', () => btn.scale.set(1));
+    btn.on('pointerupoutside', () => btn.scale.set(1));
+    btn.on('pointertap', () => this.toggleHistory(true));
+
+    gridLayer.addChild(btn);
   }
 
   private buildGridWinCallout(paylinesLayer: Container): void {
     this.gridWinCalloutContainer.visible = false;
     this.gridWinCalloutContainer.position.set(this.reelCenterX, this.reelCenterY);
 
-    const glowPill = new Graphics();
-    glowPill
-      .roundRect(-124, -44, 248, 88, 22)
-      .fill({ color: 0x260406, alpha: 0.52 })
-      .stroke({ width: 1.5, color: 0xfde047, alpha: 0.45 });
-    this.gridWinCalloutContainer.addChild(glowPill);
+    // Smooth circular radial glow (NO directional ray lines) behind floating 3D number
+    const glow = new Sprite(this.getSmoothRadialGlowTexture());
+    glow.anchor.set(0.5);
+    glow.blendMode = 'add';
+    const scale = 210 / Math.max(1, glow.texture.width);
+    glow.scale.set(scale);
+    glow.alpha = 0.55;
+    this.gridWinGlowSprite = glow;
+    this.gridWinCalloutContainer.addChild(glow);
+
+    const goldGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0xfff9c4 },
+        { offset: 0.42, color: 0xffd54f },
+        { offset: 0.75, color: 0xffb300 },
+        { offset: 1, color: 0xe65100 },
+      ],
+    });
 
     this.gridWinCalloutLabel = new Text({
       text: 'GANHO',
       style: {
         fontFamily: 'Cinzel, serif',
-        fontSize: 16,
+        fontSize: 20,
         fontWeight: '800',
-        fill: 0xfef08a,
-        stroke: { color: 0x240402, width: 4.5 },
-        letterSpacing: 1.2,
+        fill: 0xfff59d,
+        stroke: { color: 0x3e1204, width: 5 },
+        letterSpacing: 2.4,
+        dropShadow: {
+          color: 0x000000,
+          alpha: 0.85,
+          blur: 5,
+          distance: 2.5,
+        },
       },
     });
     this.gridWinCalloutLabel.anchor.set(0.5);
-    this.gridWinCalloutLabel.position.set(0, -20);
+    this.gridWinCalloutLabel.position.set(0, -34);
     this.gridWinCalloutContainer.addChild(this.gridWinCalloutLabel);
 
     this.gridWinCalloutValue = new Text({
       text: 'R$ 0,00',
       style: {
-        fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 32,
+        fontFamily: 'Cinzel, serif',
+        fontSize: 52,
         fontWeight: '800',
-        fill: 0xffe066,
-        stroke: { color: 0x220402, width: 6.5 },
+        fill: goldGrad,
+        stroke: { color: 0x3e1204, width: 8.5 },
         dropShadow: {
           color: 0x000000,
-          alpha: 0.72,
-          blur: 6,
-          distance: 3,
+          alpha: 0.9,
+          blur: 8,
+          distance: 4,
         },
       },
     });
@@ -869,7 +1085,7 @@ export class FortuneTigerEngine {
 
   private buildFeatureEmblem(parentLayer: Container): void {
     this.featureEmblemContainer.visible = false;
-    this.featureEmblemContainer.position.set(270, 260);
+    this.featureEmblemContainer.position.set(270, 286);
 
     const badge = new Graphics();
     badge
@@ -901,209 +1117,212 @@ export class FortuneTigerEngine {
   private showFeatureEmblem(
     targetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'>
   ): void {
-    this.featureSymbolIconContainer.removeChildren().forEach((c) => c.destroy());
-    const icon = createSymbolNode(targetSymbol, this.textures, 42, 42);
-    icon.scale.set(0.85);
-    this.featureSymbolIconContainer.addChild(icon);
-    const symName = SYMBOL_DEFS[targetSymbol].name.split(' ')[0].toUpperCase();
-    this.featureTitleText.text = `TIGRE DA SORTE · ${symName}`;
-    this.featureEmblemContainer.visible = true;
+    // Official layout communicates active feature via the crimson ticker rather than floating pill
+    this.featureEmblemContainer.visible = false;
+    const symName = SYMBOL_DEFS[targetSymbol].name.toUpperCase();
+    this.setMarquee(`TIGRE DA SORTE · ${symName}`);
   }
 
   private buildHudLayer(): void {
     const hudLayer = this.layers.getLayer(LayerZ.HUD);
 
-    // 1. Lower crimson-mahogany temple HUD base panel
-    const hudPanelGrad = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 0, y: 1 },
-      colorStops: [
-        { offset: 0, color: 0x5c060e },
-        { offset: 0.35, color: 0x3a0308 },
-        { offset: 1, color: 0x1e0104 },
-      ],
-    });
+    const footerY = this.footerTopY;
+
+    // 1. Base ruby-crimson footer fill + 3D Painted Crimson Footer UI Sprite (ribbon + gold volutas + corner wave flourishes)
     const hudBase = new Graphics();
-    hudBase.rect(0, 682, DESIGN_WIDTH, DESIGN_HEIGHT - 682).fill(hudPanelGrad);
+    hudBase.rect(0, footerY, DESIGN_WIDTH, DESIGN_HEIGHT - footerY).fill(0x6b0608);
     hudLayer.addChild(hudBase);
 
-    // 2. Ornamental Status / Message Strip seamlessly integrated under the 3x3 frame
-    const bannerX = 24;
-    const bannerY = 674;
-    const bannerW = DESIGN_WIDTH - 48;
-    const bannerH = 42;
-
-    const bannerGrad = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 0, y: 1 },
-      colorStops: [
-        { offset: 0, color: 0xb91c1c },
-        { offset: 0.5, color: 0x8b0a14 },
-        { offset: 1, color: 0x58050b },
-      ],
-    });
-    const bannerGfx = new Graphics();
-    // Outer metallic gold rim
-    bannerGfx
-      .roundRect(bannerX - 2, bannerY - 2, bannerW + 4, bannerH + 4, 14)
-      .fill(0x92400e)
-      .stroke({ width: 1.5, color: 0xfef08a, alpha: 0.85 });
-    // Inner crimson ornamental strip
-    bannerGfx
-      .roundRect(bannerX, bannerY, bannerW, bannerH, 12)
-      .fill(bannerGrad)
-      .stroke({ width: 1.8, color: 0xfbbf24, alpha: 0.95 });
-
-    // Ornamental golden corner diamonds on left & right of banner
-    for (const dx of [bannerX + 16, bannerX + bannerW - 16]) {
-      const cy = bannerY + bannerH * 0.5;
-      bannerGfx
-        .moveTo(dx, cy - 6)
-        .lineTo(dx + 6, cy)
-        .lineTo(dx, cy + 6)
-        .lineTo(dx - 6, cy)
-        .closePath()
-        .fill(0xfde047);
+    const footerTex = this.textures.crimsonFooterUi;
+    const footerH = DESIGN_HEIGHT - footerY;
+    let ribbonCy = footerY + 37;
+    if (footerTex) {
+      const footerSprite = new Sprite(footerTex);
+      footerSprite.position.set(0, footerY);
+      footerSprite.width = DESIGN_WIDTH;
+      footerSprite.height = footerH;
+      ribbonCy = footerY + footerH * 0.135;
+      hudLayer.addChild(footerSprite);
     }
-    hudLayer.addChild(bannerGfx);
 
     this.marqueeText = new Text({
-      text: 'GANHE ATÉ 2.500X!',
+      text: 'Ganhe até 2.500x!',
       style: {
-        fontFamily: 'Cinzel, serif',
-        fontSize: 15,
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 18,
+        fontStyle: 'italic',
         fontWeight: '800',
         fill: 0xffe066,
-        stroke: { color: 0x2a0305, width: 3.5 },
-        letterSpacing: 0.7,
+        stroke: { color: 0x3e0804, width: 3.4 },
+        letterSpacing: 0.2,
+        dropShadow: {
+          color: 0x1a0202,
+          alpha: 0.78,
+          blur: 2.5,
+          distance: 1.4,
+          angle: Math.PI / 6,
+        },
       },
     });
     this.marqueeText.anchor.set(0.5);
-    this.marqueeText.position.set(DESIGN_WIDTH * 0.5, bannerY + bannerH * 0.5 + 0.5);
+    this.marqueeText.position.set(DESIGN_WIDTH * 0.5, ribbonCy);
     hudLayer.addChild(this.marqueeText);
 
-    // 3. Aligned Metric Visors: SALDO | APOSTA | GANHO
-    const visorW = 160;
-    const visorH = 44;
-    const visorY = 734;
-    const visorSpecs = [
-      {
-        key: 'bal' as const,
-        x: 20,
-        label: 'SALDO',
-        defaultText: formatBrlCurrency(this.balanceCents),
-        valueColor: 0xffffff,
-        clickable: true,
+    // 3. Three Separate Dark-Burgundy Rounded Pills (Balance | Shield/GANHO | Bet)
+    const pillY = Math.round(footerY + footerH * 0.29);
+    const pillH = 33;
+
+    // Left Pill: Balance (clickable for deposit)
+    const balPillX = 14;
+    const balPillW = 186;
+    const balGroup = new Container();
+    balGroup.position.set(balPillX, pillY);
+    balGroup.eventMode = 'static';
+    balGroup.cursor = 'pointer';
+
+    const balBg = new Graphics();
+    balBg
+      .roundRect(0, 0, balPillW, pillH, 17)
+      .fill({ color: 0x4b0609, alpha: 0.94 })
+      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+    balGroup.addChild(balBg);
+
+    const balIcon = new Graphics();
+    this.drawVisorIcon(balIcon, 'bal', 20, pillH * 0.5);
+    balGroup.addChild(balIcon);
+
+    this.balanceText = new Text({
+      text: formatBrlCurrency(this.balanceCents),
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14.5,
+        fontWeight: '800',
+        fill: 0xffe066,
       },
-      {
-        key: 'bet' as const,
-        x: 190,
-        label: 'APOSTA',
-        defaultText: formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]),
-        valueColor: 0xffffff,
-        clickable: false,
+    });
+    this.balanceText.anchor.set(0.5);
+    this.balanceText.position.set(110, pillH * 0.5);
+    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 126);
+    balGroup.addChild(this.balanceText);
+
+    balGroup.on('pointertap', () => {
+      this.sound.playClick();
+      this.options.onOpenDeposit?.();
+    });
+    hudLayer.addChild(balGroup);
+
+    // Center Pill: Shield icon when idle | "GANHO" + amount when winning
+    const midPillX = 208;
+    const midPillW = 124;
+    const midGroup = new Container();
+    midGroup.position.set(midPillX, pillY);
+
+    const midBg = new Graphics();
+    midBg
+      .roundRect(0, 0, midPillW, pillH, 17)
+      .fill({ color: 0x4b0609, alpha: 0.94 })
+      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+    midGroup.addChild(midBg);
+
+    this.winShieldIcon = new Graphics();
+    this.drawVisorIcon(this.winShieldIcon, 'win', midPillW * 0.5, pillH * 0.5);
+    midGroup.addChild(this.winShieldIcon);
+
+    this.winLabelText = new Text({
+      text: 'GANHO',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 9,
+        fontWeight: '800',
+        fill: 0xffe066,
+        stroke: { color: 0x3b0404, width: 2.6 },
+        letterSpacing: 0.9,
       },
-      {
-        key: 'win' as const,
-        x: 360,
-        label: 'GANHO',
-        defaultText: formatBrlCurrency(0),
-        valueColor: 0xffd55a,
-        clickable: false,
+    });
+    this.winLabelText.anchor.set(0.5);
+    this.winLabelText.position.set(midPillW * 0.5, -4);
+    this.winLabelText.visible = false;
+    midGroup.addChild(this.winLabelText);
+
+    this.winText = new Text({
+      text: formatBrlCurrency(0),
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14.5,
+        fontWeight: '800',
+        fill: 0xffe066,
       },
-    ];
+    });
+    this.winText.anchor.set(0.5);
+    this.winText.position.set(midPillW * 0.5, pillH * 0.5 + 1);
+    this.winText.visible = false;
+    midGroup.addChild(this.winText);
+    hudLayer.addChild(midGroup);
 
-    for (const spec of visorSpecs) {
-      const visorGroup = new Container();
-      visorGroup.position.set(spec.x, visorY);
+    // Right Pill: Bet
+    const betPillX = 340;
+    const betPillW = 186;
+    const betGroup = new Container();
+    betGroup.position.set(betPillX, pillY);
 
-      const box = new Graphics();
-      box
-        .roundRect(0, 0, visorW, visorH, 12)
-        .fill({ color: 0x160204, alpha: 0.88 })
-        .stroke({ width: 1.4, color: 0xd4a037, alpha: 0.85 });
-      visorGroup.addChild(box);
+    const betBg = new Graphics();
+    betBg
+      .roundRect(0, 0, betPillW, pillH, 17)
+      .fill({ color: 0x4b0609, alpha: 0.94 })
+      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+    betGroup.addChild(betBg);
 
-      // Clean golden vector icon on left
-      const iconGfx = new Graphics();
-      this.drawVisorIcon(iconGfx, spec.key, 20, visorH * 0.5);
-      visorGroup.addChild(iconGfx);
+    this.betText = new Text({
+      text: formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]),
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14.5,
+        fontWeight: '800',
+        fill: 0xffe066,
+      },
+    });
+    this.betText.anchor.set(0.5);
+    this.betText.position.set(76, pillH * 0.5);
+    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 126);
+    betGroup.addChild(this.betText);
 
-      const labelText = new Text({
-        text: spec.label,
-        style: {
-          fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 9.5,
-          fontWeight: '700',
-          fill: 0xfcd34d,
-          letterSpacing: 0.8,
-        },
-      });
-      labelText.position.set(36, 6);
-      visorGroup.addChild(labelText);
+    const betIcon = new Graphics();
+    this.drawVisorIcon(betIcon, 'bet', betPillW - 20, pillH * 0.5);
+    betGroup.addChild(betIcon);
+    hudLayer.addChild(betGroup);
 
-      const valText = new Text({
-        text: spec.defaultText,
-        style: {
-          fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 13.5,
-          fontWeight: '800',
-          fill: spec.valueColor,
-        },
-      });
-      valText.position.set(36, 20);
-      visorGroup.addChild(valText);
-
-      if (spec.clickable) {
-        visorGroup.eventMode = 'static';
-        visorGroup.cursor = 'pointer';
-        visorGroup.on('pointertap', () => {
-          this.sound.playClick();
-          this.options.onOpenDeposit?.();
-        });
-      }
-
-      hudLayer.addChild(visorGroup);
-      if (spec.key === 'bal') this.balanceText = valText;
-      else if (spec.key === 'bet') this.betText = valText;
-      else this.winText = valText;
-    }
-
-    // 4. Symmetrical Bottom Controls Row (TURBO | - | SPIN | + | AUTO)
-    const controlsY = 864;
+    // 4. Symmetric Bottom Action Controls Row: (Turbo) (-) [3D Tiger-Ear Emerald Spin] (+) (Auto) + discreet [≡]
+    const controlsY = 876;
 
     this.turboBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      64,
+      58,
       controlsY,
-      25,
-      'TURBO',
+      22,
+      '',
       this.turboRingGfx,
       (g) => {
-        // Sharp lightning bolt
-        g.moveTo(2, -10)
-          .lineTo(-7, 2)
-          .lineTo(0, 2)
-          .lineTo(-2, 10)
-          .lineTo(7, -2)
-          .lineTo(0, -2)
+        g.moveTo(2, -9.5)
+          .lineTo(-6.5, 1.8)
+          .lineTo(-0.5, 1.8)
+          .lineTo(-2, 9.5)
+          .lineTo(6.5, -1.8)
+          .lineTo(0.5, -1.8)
           .closePath()
-          .fill(0xfde047);
+          .fill(0xfef3c7);
       },
       () => this.toggleTurbo()
     );
 
     this.minusBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      152,
+      142,
       controlsY,
-      27,
+      24,
       '',
       null,
       (g) => {
-        g.roundRect(-9, -2, 18, 4, 2).fill(0xfef3c7);
+        g.roundRect(-8, -1.6, 16, 3.2, 1.6).fill(0xfef3c7);
       },
       () => this.changeBet(-1)
     );
@@ -1112,45 +1331,88 @@ export class FortuneTigerEngine {
 
     this.plusBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      388,
+      398,
       controlsY,
-      27,
+      24,
       '',
       null,
       (g) => {
-        g.roundRect(-9, -2, 18, 4, 2).fill(0xfef3c7);
-        g.roundRect(-2, -9, 4, 18, 2).fill(0xfef3c7);
+        g.roundRect(-8, -1.6, 16, 3.2, 1.6).fill(0xfef3c7);
+        g.roundRect(-1.6, -8, 3.2, 16, 1.6).fill(0xfef3c7);
       },
       () => this.changeBet(1)
     );
 
     this.autoBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      476,
+      482,
       controlsY,
-      25,
-      'AUTO',
+      22,
+      '',
       this.autoRingGfx,
       (g) => {
-        // Circular auto arrow + play triangle
-        g.arc(0, 0, 9.5, -Math.PI * 0.75, Math.PI * 0.85).stroke({
-          width: 2.2,
-          color: 0xfef3c7,
-          cap: 'round',
-        });
-        g.moveTo(-2, -4)
+        const ar = 9.5;
+        const aStart = -Math.PI * 0.72;
+        g.beginPath()
+          .moveTo(Math.cos(aStart) * ar, Math.sin(aStart) * ar)
+          .arc(0, 0, ar, aStart, Math.PI * 0.85)
+          .stroke({
+            width: 2,
+            color: 0xfef3c7,
+            cap: 'round',
+          });
+        g.beginPath()
+          .moveTo(-2, -4)
           .lineTo(5, 0)
           .lineTo(-2, 4)
           .closePath()
-          .fill(0xfde047);
+          .fill(0xfef3c7);
       },
       () => this.toggleAuto()
     );
 
-    this.redrawModeRings();
+    // Discreet minimalist Menu button (≡) tucked in bottom-right corner without breaking 5-button symmetry
+    this.buildBottomMenuButton(hudLayer, 514, 934);
 
-    // 5. Compact Top-Right Utility Buttons: Paytable (?) & Sound
-    this.buildTopRightUtilityButtons(hudLayer);
+    this.redrawModeRings();
+  }
+
+  private updateWinPillDisplay(winCents: number): void {
+    if (!this.winText || !this.winLabelText || !this.winShieldIcon || this.destroyed) return;
+    const showWin = winCents > 0;
+    this.winShieldIcon.visible = !showWin;
+    this.winLabelText.visible = showWin;
+    this.winText.visible = showWin;
+    if (showWin) {
+      this.setFittedText(this.winText, formatBrlCurrency(winCents), 104);
+    }
+  }
+
+  private buildBottomMenuButton(hudLayer: Container, x: number, y: number): void {
+    const btn = new Container();
+    btn.position.set(x, y);
+    btn.eventMode = 'static';
+    btn.cursor = 'pointer';
+    btn.hitArea = new Circle(0, 0, 20);
+
+    const bg = new Graphics();
+    bg.circle(0, 0, 14.5)
+      .fill({ color: 0x3b0408, alpha: 0.78 })
+      .stroke({ width: 1, color: 0xffd54f, alpha: 0.45 });
+    btn.addChild(bg);
+
+    const bars = new Graphics();
+    bars.roundRect(-6.5, -4.5, 13, 1.8, 0.9).fill(0xffe082);
+    bars.roundRect(-6.5, -0.9, 13, 1.8, 0.9).fill(0xffe082);
+    bars.roundRect(-6.5, 2.7, 13, 1.8, 0.9).fill(0xffe082);
+    btn.addChild(bars);
+
+    btn.on('pointerdown', () => btn.scale.set(0.92));
+    btn.on('pointerup', () => btn.scale.set(1));
+    btn.on('pointerupoutside', () => btn.scale.set(1));
+    btn.on('pointertap', () => this.toggleMenu(true));
+
+    hudLayer.addChild(btn);
   }
 
   private drawVisorIcon(
@@ -1159,29 +1421,40 @@ export class FortuneTigerEngine {
     cx: number,
     cy: number
   ): void {
+    const lineCol = 0xf5d0c5;
     if (key === 'bal') {
-      // Golden wallet
-      g.roundRect(cx - 9, cy - 7, 18, 14, 3)
-        .fill(0xfbbf24)
-        .stroke({ width: 1.2, color: 0xfef08a });
-      g.roundRect(cx + 1, cy - 2.5, 8, 5, 2).fill(0x78350f);
-      g.circle(cx + 5, cy, 1.4).fill(0xfef08a);
+      // Clean circular profile/wallet badge icon matching official left pill
+      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.3, color: lineCol, alpha: 0.85 });
+      g.beginPath().circle(cx, cy - 2.2, 3.2).stroke({ width: 1.3, color: lineCol, alpha: 0.9 });
+      g.beginPath()
+        .arc(cx, cy + 7, 5.2, Math.PI * 1.15, Math.PI * 1.85)
+        .stroke({ width: 1.3, color: lineCol, alpha: 0.9 });
     } else if (key === 'bet') {
-      // Golden casino chip / coin stack
-      g.circle(cx, cy, 8.5)
-        .fill(0xf59e0b)
-        .stroke({ width: 1.5, color: 0xfef08a });
-      g.circle(cx, cy, 4.5).stroke({ width: 1.2, color: 0x78350f });
+      // Clean circular coin-target icon matching official right pill
+      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.3, color: lineCol, alpha: 0.85 });
+      g.beginPath().circle(cx, cy, 5.8).stroke({ width: 1.1, color: lineCol, alpha: 0.8 });
+      g.beginPath().moveTo(cx - 11.5, cy).lineTo(cx - 7.5, cy).stroke({ width: 1.2, color: lineCol });
+      g.beginPath().moveTo(cx + 7.5, cy).lineTo(cx + 11.5, cy).stroke({ width: 1.2, color: lineCol });
+      g.beginPath().moveTo(cx, cy - 11.5).lineTo(cx, cy - 7.5).stroke({ width: 1.2, color: lineCol });
+      g.beginPath().moveTo(cx, cy + 7.5).lineTo(cx, cy + 11.5).stroke({ width: 1.2, color: lineCol });
     } else {
-      // Golden trophy cup
-      g.moveTo(cx - 7, cy - 7)
-        .lineTo(cx + 7, cy - 7)
-        .lineTo(cx + 4.5, cy + 1)
-        .lineTo(cx - 4.5, cy + 1)
+      // Subtle official shield emblem in center pill when idle
+      g.beginPath()
+        .moveTo(cx - 9, cy - 9)
+        .lineTo(cx + 9, cy - 9)
+        .lineTo(cx + 8.5, cy + 1.5)
+        .lineTo(cx, cy + 10.5)
+        .lineTo(cx - 8.5, cy + 1.5)
         .closePath()
-        .fill(0xfde047);
-      g.rect(cx - 1.5, cy + 1, 3, 5).fill(0xf59e0b);
-      g.roundRect(cx - 5, cy + 5.5, 10, 2.5, 1).fill(0xfbbf24);
+        .stroke({ width: 1.5, color: 0xdca5a5, alpha: 0.72 });
+      g.beginPath()
+        .moveTo(cx - 4.5, cy - 3.5)
+        .lineTo(cx + 4.5, cy - 3.5)
+        .stroke({ width: 1.3, color: 0xdca5a5, alpha: 0.6 });
+      g.beginPath()
+        .moveTo(cx - 4.5, cy + 1.5)
+        .lineTo(cx + 4.5, cy + 1.5)
+        .stroke({ width: 1.3, color: 0xdca5a5, alpha: 0.6 });
     }
   }
 
@@ -1191,91 +1464,25 @@ export class FortuneTigerEngine {
     this.spinBtnContainer.cursor = 'pointer';
     this.spinBtnContainer.hitArea = new Circle(0, 0, 56);
 
-    // Outer deep shadow
-    const dropShadow = new Graphics();
-    dropShadow.circle(0, 5, 56).fill({ color: 0x0b0102, alpha: 0.72 });
-    this.spinBtnContainer.addChild(dropShadow);
+    // Drop shadow behind sculpted 3D tiger-head spin sphere
+    const shadow = new Graphics();
+    shadow.circle(0, 6, 54).fill({ color: 0x240203, alpha: 0.6 });
+    this.spinBtnContainer.addChild(shadow);
 
-    // Double raised metallic gold bezel
-    const outerGoldGrad = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 0, y: 1 },
-      colorStops: [
-        { offset: 0, color: 0xfef08a },
-        { offset: 0.45, color: 0xf59e0b },
-        { offset: 1, color: 0x78350f },
-      ],
-    });
-    const innerGoldGrad = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 1 },
-      end: { x: 0, y: 0 },
-      colorStops: [
-        { offset: 0, color: 0xfef08a },
-        { offset: 0.5, color: 0xd97706 },
-        { offset: 1, color: 0x92400e },
-      ],
-    });
-    const bezel = new Graphics();
-    bezel.circle(0, 0, 54).fill(outerGoldGrad);
-    bezel.circle(0, 0, 49).fill(innerGoldGrad);
-    this.spinBtnContainer.addChild(bezel);
+    const spinTex = this.textures.tigerSpinSphere;
+    if (spinTex) {
+      const spinSprite = new Sprite(spinTex);
+      spinSprite.anchor.set(0.5);
+      const scale = 114 / Math.max(1, spinTex.width);
+      spinSprite.scale.set(scale);
+      this.spinBtnContainer.addChild(spinSprite);
+    }
 
-    // Glossy radial emerald green core
-    const emeraldGrad = new FillGradient({
-      type: 'radial',
-      center: { x: 0.42, y: 0.28 },
-      innerRadius: 0.05,
-      outerCenter: { x: 0.5, y: 0.5 },
-      outerRadius: 0.56,
-      colorStops: [
-        { offset: 0, color: 0x6ee7b7 },
-        { offset: 0.38, color: 0x10b981 },
-        { offset: 0.78, color: 0x059669 },
-        { offset: 1, color: 0x064e3b },
-      ],
-    });
-    const core = new Graphics();
-    core
-      .circle(0, 0, 45)
-      .fill(emeraldGrad)
-      .stroke({ width: 1.5, color: 0xa7f3d0, alpha: 0.75 });
-    // Glossy top specular arc
-    core.ellipse(0, -21, 24, 10).fill({ color: 0xffffff, alpha: 0.24 });
-    this.spinBtnContainer.addChild(core);
+    // Subtle emerald shimmer overlay pulsed while spinning
+    this.spinCorePulseGfx.circle(0, 0, 38).fill({ color: 0x6ee7b7, alpha: 0.25 });
+    this.spinCorePulseGfx.alpha = 0;
+    this.spinBtnContainer.addChild(this.spinCorePulseGfx);
 
-    // Rotating circular twin arrows icon in the center
-    this.spinSwirlContainer.position.set(0, 0);
-    const r = 21;
-    this.spinSwirlGfx
-      .arc(0, 0, r, -Math.PI * 0.85, -Math.PI * 0.12)
-      .stroke({ width: 4.5, color: 0xecfdf5, alpha: 0.96, cap: 'round' })
-      .arc(0, 0, r, Math.PI * 0.15, Math.PI * 0.88)
-      .stroke({ width: 4.5, color: 0xfef9c3, alpha: 0.96, cap: 'round' });
-
-    // Arrowheads on the twin circular arcs
-    const drawArrowHead = (angle: number, color: number) => {
-      const tipX = Math.cos(angle) * r;
-      const tipY = Math.sin(angle) * r;
-      const nx = Math.cos(angle);
-      const ny = Math.sin(angle);
-      const tx = -ny;
-      const ty = nx;
-      this.spinSwirlGfx
-        .moveTo(tipX + tx * 8, tipY + ty * 8)
-        .lineTo(tipX + nx * 6 - tx * 2, tipY + ny * 6 - ty * 2)
-        .lineTo(tipX - nx * 6 - tx * 2, tipY - ny * 6 - ty * 2)
-        .closePath()
-        .fill(color);
-    };
-    drawArrowHead(-Math.PI * 0.1, 0xecfdf5);
-    drawArrowHead(Math.PI * 0.9, 0xfef9c3);
-
-    this.spinSwirlContainer.addChild(this.spinSwirlGfx);
-    this.spinBtnContainer.addChild(this.spinSwirlContainer);
-
-    // Tactile hover & press feedback
     this.spinBtnContainer.on('pointerover', () => {
       if (!this.isSpinning) this.spinBtnContainer.scale.set(1.03);
     });
@@ -1301,7 +1508,7 @@ export class FortuneTigerEngine {
     x: number,
     y: number,
     radius: number,
-    label: string,
+    _label: string,
     activeRingGfx: Graphics | null,
     drawIcon: (g: Graphics) => void,
     onTap: () => void
@@ -1312,26 +1519,15 @@ export class FortuneTigerEngine {
     group.cursor = 'pointer';
     group.hitArea = new Circle(0, 0, radius + 8);
 
-    const metalGrad = new FillGradient({
-      type: 'linear',
-      start: { x: 0, y: 0 },
-      end: { x: 0, y: 1 },
-      colorStops: [
-        { offset: 0, color: 0x3b1116 },
-        { offset: 0.5, color: 0x22070a },
-        { offset: 1, color: 0x120204 },
-      ],
-    });
+    // Clean translucent burgundy circle directly over ruby panel (no thick gold rings)
     const bg = new Graphics();
-    bg.circle(0, 2, radius + 2).fill({ color: 0x090102, alpha: 0.6 });
     bg.circle(0, 0, radius)
-      .fill(metalGrad)
-      .stroke({ width: 1.8, color: 0xd4a037, alpha: 0.86 });
-    bg.circle(0, 0, radius - 3).stroke({ width: 0.8, color: 0xfef08a, alpha: 0.28 });
+      .fill({ color: 0x450508, alpha: 0.72 })
+      .stroke({ width: 1, color: 0xfef3c7, alpha: 0.14 });
     group.addChild(bg);
 
     const hoverHighlight = new Graphics();
-    hoverHighlight.circle(0, 0, radius - 1).fill({ color: 0xfbbf24, alpha: 0.16 });
+    hoverHighlight.circle(0, 0, radius - 1).fill({ color: 0xfef3c7, alpha: 0.14 });
     hoverHighlight.alpha = 0;
     group.addChild(hoverHighlight);
 
@@ -1341,22 +1537,6 @@ export class FortuneTigerEngine {
 
     if (activeRingGfx) {
       group.addChild(activeRingGfx);
-    }
-
-    if (label) {
-      const txt = new Text({
-        text: label,
-        style: {
-          fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 10,
-          fontWeight: '800',
-          fill: 0xfde68a,
-          letterSpacing: 0.6,
-        },
-      });
-      txt.anchor.set(0.5);
-      txt.position.set(0, radius + 14);
-      group.addChild(txt);
     }
 
     group.on('pointerover', () => {
@@ -1386,93 +1566,9 @@ export class FortuneTigerEngine {
     return group;
   }
 
-  private buildTopRightUtilityButtons(hudLayer: Container): void {
-    // Paytable / Rules button (40x40px target)
-    const infoBtn = new Container();
-    infoBtn.position.set(448, 32);
-    infoBtn.eventMode = 'static';
-    infoBtn.cursor = 'pointer';
-    infoBtn.hitArea = new Circle(0, 0, 22);
-
-    const infoBg = new Graphics();
-    infoBg
-      .roundRect(-19, -19, 38, 38, 12)
-      .fill({ color: 0x2b0408, alpha: 0.86 })
-      .stroke({ width: 1.4, color: 0xd4a037, alpha: 0.8 });
-    infoBtn.addChild(infoBg);
-
-    const infoIcon = new Graphics();
-    infoIcon.roundRect(-8, -6, 16, 2.2, 1).fill(0xffd55a);
-    infoIcon.roundRect(-8, -1, 16, 2.2, 1).fill(0xffd55a);
-    infoIcon.roundRect(-8, 4, 16, 2.2, 1).fill(0xffd55a);
-    infoBtn.addChild(infoIcon);
-    infoBtn.on('pointertap', () => this.togglePaytable(true));
-    hudLayer.addChild(infoBtn);
-
-    // Sound toggle button (40x40px target)
-    this.soundHudContainer.position.set(498, 32);
-    this.soundHudContainer.eventMode = 'static';
-    this.soundHudContainer.cursor = 'pointer';
-    this.soundHudContainer.hitArea = new Circle(0, 0, 22);
-
-    const bg = new Graphics();
-    bg.roundRect(-19, -19, 38, 38, 12)
-      .fill({ color: 0x2b0408, alpha: 0.86 })
-      .stroke({ width: 1.4, color: 0xd4a037, alpha: 0.8 });
-    this.soundHudContainer.addChild(bg);
-    this.soundHudContainer.addChild(this.soundHudIconGfx);
-
-    this.soundHudContainer.on('pointertap', () => {
-      const nextMuted = this.sound.toggleMute();
-      if (nextMuted) {
-        this.sound.playToggle(false);
-      }
-      this.syncSoundVisuals();
-      this.options.onToggleSound?.(!nextMuted);
-    });
-
-    hudLayer.addChild(this.soundHudContainer);
-  }
-
-  private drawSoundIconGraphics(): void {
-    const g = this.soundHudIconGfx;
-    g.clear();
-    const muted = this.sound.isMuted();
-    const color = muted ? 0x9ca3af : 0xffd55a;
-
-    g.moveTo(-9, -4)
-      .lineTo(-4, -4)
-      .lineTo(2, -8)
-      .lineTo(2, 8)
-      .lineTo(-4, 4)
-      .lineTo(-9, 4)
-      .closePath()
-      .fill(color);
-
-    if (!muted) {
-      g.arc(3, 0, 5, -Math.PI * 0.35, Math.PI * 0.35).stroke({
-        width: 2,
-        color: 0x34d399,
-        cap: 'round',
-      });
-      g.arc(3, 0, 8.5, -Math.PI * 0.35, Math.PI * 0.35).stroke({
-        width: 1.8,
-        color: 0xffd55a,
-        cap: 'round',
-      });
-    } else {
-      g.moveTo(4, -5)
-        .lineTo(11, 5)
-        .moveTo(11, -5)
-        .lineTo(4, 5)
-        .stroke({ width: 2, color: 0xfb7185, cap: 'round' });
-    }
-  }
-
   private syncSoundVisuals(): void {
-    this.drawSoundIconGraphics();
+    const muted = this.sound.isMuted();
     if (this.modalSoundBtnLabel && this.modalSoundBtnBg) {
-      const muted = this.sound.isMuted();
       this.modalSoundBtnBg.clear();
       this.modalSoundBtnBg
         .roundRect(0, 0, 152, 34, 10)
@@ -1480,6 +1576,15 @@ export class FortuneTigerEngine {
         .stroke({ width: 1.2, color: muted ? 0xfb7185 : 0x34d399, alpha: 0.85 });
       this.modalSoundBtnLabel.text = muted ? 'SOM: MUDO' : 'SOM: ATIVO';
       this.modalSoundBtnLabel.style.fill = muted ? 0xfecdd3 : 0xa7f3d0;
+    }
+    if (this.menuSoundBtnLabel && this.menuSoundBtnBg) {
+      this.menuSoundBtnBg.clear();
+      this.menuSoundBtnBg
+        .roundRect(0, 0, 320, 48, 12)
+        .fill(muted ? 0x3d090f : 0x064e3b)
+        .stroke({ width: 1.4, color: muted ? 0xfb7185 : 0x34d399, alpha: 0.88 });
+      this.menuSoundBtnLabel.text = muted ? 'Som do Jogo: Desativado' : 'Som do Jogo: Ativo';
+      this.menuSoundBtnLabel.style.fill = muted ? 0xfecdd3 : 0xa7f3d0;
     }
   }
 
@@ -1810,22 +1915,309 @@ export class FortuneTigerEngine {
     modalLayer.addChild(this.paytableModalContainer);
   }
 
+  private buildMenuModalLayer(): void {
+    const modalLayer = this.layers.getLayer(LayerZ.MODAL);
+    this.menuModalContainer.visible = false;
+    this.menuModalContainer.eventMode = 'static';
+
+    const backdrop = new Graphics();
+    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x0b0103, alpha: 0.84 });
+    backdrop.eventMode = 'static';
+    backdrop.on('pointertap', () => this.toggleMenu(false));
+    this.menuModalContainer.addChild(backdrop);
+
+    const cardW = 368;
+    const cardH = 382;
+    const cardX = (DESIGN_WIDTH - cardW) / 2;
+    const cardY = (DESIGN_HEIGHT - cardH) / 2;
+
+    const panel = new Graphics();
+    panel
+      .roundRect(cardX, cardY, cardW, cardH, 22)
+      .fill(0x280408)
+      .stroke({ width: 2.2, color: 0xd4af37, alpha: 0.92 });
+    panel.eventMode = 'static';
+    this.menuModalContainer.addChild(panel);
+
+    const title = new Text({
+      text: 'MENU DO JOGO',
+      style: {
+        fontFamily: 'Cinzel, serif',
+        fontSize: 20,
+        fontWeight: '800',
+        fill: 0xffd54f,
+        letterSpacing: 1,
+      },
+    });
+    title.anchor.set(0.5);
+    title.position.set(DESIGN_WIDTH / 2, cardY + 36);
+    this.menuModalContainer.addChild(title);
+
+    const btnX = cardX + 24;
+    const btnW = cardW - 48;
+
+    const addMenuRow = (
+      y: number,
+      label: string,
+      fillColor: number,
+      textColor: number,
+      onTap: () => void
+    ) => {
+      const row = new Container();
+      row.position.set(btnX, y);
+      row.eventMode = 'static';
+      row.cursor = 'pointer';
+
+      const bg = new Graphics();
+      bg.roundRect(0, 0, btnW, 48, 12)
+        .fill(fillColor)
+        .stroke({ width: 1.3, color: 0xd4af37, alpha: 0.72 });
+      row.addChild(bg);
+
+      const txt = new Text({
+        text: label,
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 14,
+          fontWeight: '800',
+          fill: textColor,
+        },
+      });
+      txt.anchor.set(0.5);
+      txt.position.set(btnW / 2, 24);
+      row.addChild(txt);
+      row.on('pointertap', onTap);
+      this.menuModalContainer.addChild(row);
+    };
+
+    // 1. Toggle Sound row
+    const soundRow = new Container();
+    soundRow.position.set(btnX, cardY + 72);
+    soundRow.eventMode = 'static';
+    soundRow.cursor = 'pointer';
+    soundRow.addChild(this.menuSoundBtnBg);
+    this.menuSoundBtnLabel = new Text({
+      text: 'Som do Jogo: Ativo',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14,
+        fontWeight: '800',
+        fill: 0xa7f3d0,
+      },
+    });
+    this.menuSoundBtnLabel.anchor.set(0.5);
+    this.menuSoundBtnLabel.position.set(btnW / 2, 24);
+    soundRow.addChild(this.menuSoundBtnLabel);
+    soundRow.on('pointertap', () => {
+      const nextMuted = this.sound.toggleMute();
+      if (nextMuted) this.sound.playToggle(false);
+      this.syncSoundVisuals();
+      this.options.onToggleSound?.(!nextMuted);
+    });
+    this.menuModalContainer.addChild(soundRow);
+
+    // 2. Paytable & Rules
+    addMenuRow(cardY + 132, 'Tabela de Pagamentos e Regras', 0x3b070e, 0xfef3c7, () => {
+      this.toggleMenu(false);
+      this.togglePaytable(true);
+    });
+
+    // 3. Round History
+    addMenuRow(cardY + 192, 'Histórico de Rodadas', 0x3b070e, 0xfef3c7, () => {
+      this.toggleMenu(false);
+      this.toggleHistory(true);
+    });
+
+    // 4. Back to Lobby
+    addMenuRow(cardY + 252, 'Voltar ao Lobby 89R', 0x7f1d1d, 0xffe082, () => {
+      this.sound.playClick();
+      this.toggleMenu(false);
+      this.options.onExit?.();
+    });
+
+    // 5. Close menu
+    addMenuRow(cardY + 314, 'Continuar Jogando', 0xf59e0b, 0x1e0204, () => {
+      this.toggleMenu(false);
+    });
+
+    modalLayer.addChild(this.menuModalContainer);
+  }
+
+  private buildHistoryModalLayer(): void {
+    const modalLayer = this.layers.getLayer(LayerZ.MODAL);
+    this.historyModalContainer.visible = false;
+    this.historyModalContainer.eventMode = 'static';
+
+    const backdrop = new Graphics();
+    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x0b0103, alpha: 0.88 });
+    backdrop.eventMode = 'static';
+    backdrop.on('pointertap', () => this.toggleHistory(false));
+    this.historyModalContainer.addChild(backdrop);
+
+    const cardW = 468;
+    const cardH = 620;
+    const cardX = (DESIGN_WIDTH - cardW) / 2;
+    const cardY = (DESIGN_HEIGHT - cardH) / 2;
+
+    const panel = new Graphics();
+    panel
+      .roundRect(cardX, cardY, cardW, cardH, 22)
+      .fill(0x210408)
+      .stroke({ width: 2, color: 0xfbbf24, alpha: 0.88 });
+    panel.eventMode = 'static';
+    this.historyModalContainer.addChild(panel);
+
+    const title = new Text({
+      text: 'HISTÓRICO DE RODADAS',
+      style: {
+        fontFamily: 'Cinzel, serif',
+        fontSize: 20,
+        fontWeight: '800',
+        fill: 0xffd55a,
+      },
+    });
+    title.anchor.set(0.5);
+    title.position.set(DESIGN_WIDTH / 2, cardY + 34);
+    this.historyModalContainer.addChild(title);
+
+    // Table header
+    const headerBg = new Graphics();
+    headerBg.roundRect(cardX + 20, cardY + 62, cardW - 40, 32, 8).fill(0x3a070e);
+    this.historyModalContainer.addChild(headerBg);
+
+    const headers = [
+      { text: 'HORA', x: cardX + 34 },
+      { text: 'APOSTA', x: cardX + 140 },
+      { text: 'MULT', x: cardX + 260 },
+      { text: 'GANHO', x: cardX + 348 },
+    ];
+    for (const h of headers) {
+      const ht = new Text({
+        text: h.text,
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 10.5,
+          fontWeight: '800',
+          fill: 0xfcd34d,
+          letterSpacing: 0.6,
+        },
+      });
+      ht.position.set(h.x, cardY + 71);
+      this.historyModalContainer.addChild(ht);
+    }
+
+    this.historyRowsContainer.position.set(cardX + 20, cardY + 102);
+    this.historyModalContainer.addChild(this.historyRowsContainer);
+
+    this.historyEmptyText = new Text({
+      text: 'Nenhuma rodada registrada nesta sessão ainda.',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 13.5,
+        fontWeight: '600',
+        fill: 0xfde68a,
+      },
+    });
+    this.historyEmptyText.anchor.set(0.5);
+    this.historyEmptyText.position.set(DESIGN_WIDTH / 2, cardY + 290);
+    this.historyModalContainer.addChild(this.historyEmptyText);
+
+    const closeBtn = new Graphics();
+    closeBtn
+      .roundRect(cardX + 20, cardY + cardH - 66, cardW - 40, 44, 12)
+      .fill(0xf59e0b)
+      .stroke({ width: 1, color: 0xfef08a, alpha: 0.85 });
+    closeBtn.eventMode = 'static';
+    closeBtn.cursor = 'pointer';
+    closeBtn.on('pointertap', () => this.toggleHistory(false));
+    this.historyModalContainer.addChild(closeBtn);
+
+    const closeLbl = new Text({
+      text: 'Voltar ao Jogo',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14,
+        fontWeight: '800',
+        fill: 0x1a0305,
+      },
+    });
+    closeLbl.anchor.set(0.5);
+    closeLbl.position.set(DESIGN_WIDTH / 2, cardY + cardH - 44);
+    this.historyModalContainer.addChild(closeLbl);
+
+    modalLayer.addChild(this.historyModalContainer);
+  }
+
+  private refreshHistoryModalRows(): void {
+    this.historyRowsContainer.removeChildren().forEach((c) => c.destroy());
+    const list = this.spinHistory.slice(0, 10);
+    this.historyEmptyText.visible = list.length === 0;
+
+    list.forEach((entry, idx) => {
+      const rowY = idx * 42;
+      const rowBg = new Graphics();
+      rowBg
+        .roundRect(0, rowY, 428, 36, 8)
+        .fill(idx % 2 === 0 ? 0x2e050b : 0x260409)
+        .stroke({ width: 0.8, color: 0xd4af37, alpha: entry.winCents > 0 ? 0.45 : 0.16 });
+      this.historyRowsContainer.addChild(rowBg);
+
+      const d = new Date(entry.timestamp);
+      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      const multStr = entry.winCents > 0 ? `${entry.multiplier.toFixed(1)}x` : '—';
+      const winStr = entry.winCents > 0 ? formatBrlCurrency(entry.winCents) : 'R$ 0,00';
+
+      const cols = [
+        { text: timeStr, x: 14, color: 0xe5e7eb },
+        { text: formatBrlCurrency(entry.betCents), x: 120, color: 0xffffff },
+        {
+          text: entry.isFullScreenWin ? '10x!' : multStr,
+          x: 240,
+          color: entry.winCents > 0 ? 0x34d399 : 0x9ca3af,
+        },
+        {
+          text: winStr,
+          x: 328,
+          color: entry.winCents > 0 ? 0xffd54f : 0x9ca3af,
+        },
+      ];
+
+      for (const c of cols) {
+        const t = new Text({
+          text: c.text,
+          style: {
+            fontFamily: 'Plus Jakarta Sans, sans-serif',
+            fontSize: 12.5,
+            fontWeight: c.color === 0xffd54f ? '800' : '600',
+            fill: c.color,
+          },
+        });
+        t.position.set(c.x, rowY + 10);
+        this.historyRowsContainer.addChild(t);
+      }
+    });
+  }
+
   private redrawModeRings(): void {
     this.turboRingGfx.clear();
     if (this.turboMode) {
       this.turboRingGfx
-        .circle(0, 0, 26)
+        .beginPath()
+        .circle(0, 0, 24)
         .stroke({ width: 3, color: 0x10b981, alpha: 0.96 })
-        .circle(0, 0, 29)
+        .beginPath()
+        .circle(0, 0, 27)
         .stroke({ width: 1.5, color: 0xfde047, alpha: 0.65 });
     }
 
     this.autoRingGfx.clear();
     if (this.autoMode) {
       this.autoRingGfx
-        .circle(0, 0, 26)
+        .beginPath()
+        .circle(0, 0, 24)
         .stroke({ width: 3, color: 0x10b981, alpha: 0.96 })
-        .circle(0, 0, 29)
+        .beginPath()
+        .circle(0, 0, 27)
         .stroke({ width: 1.5, color: 0xfde047, alpha: 0.65 });
     }
   }
@@ -1834,7 +2226,7 @@ export class FortuneTigerEngine {
     this.turboMode = !this.turboMode;
     this.sound.playToggle(this.turboMode);
     this.redrawModeRings();
-    this.setMarquee(this.turboMode ? 'MODO TURBO ATIVO' : 'MODO TURBO DESATIVADO');
+    this.setMarquee(this.turboMode ? 'Modo Turbo Ativo!' : 'Ganhe até 2.500x!');
   }
 
   private toggleAuto(): void {
@@ -1844,7 +2236,7 @@ export class FortuneTigerEngine {
     if (this.autoMode && !this.isSpinning && !this.rollup.active) {
       this.handleSpinPress();
     } else if (!this.autoMode) {
-      this.setMarquee('GIRO AUTOMÁTICO PAUSADO');
+      this.setMarquee('Giro Automático Pausado');
     }
   }
 
@@ -1855,22 +2247,85 @@ export class FortuneTigerEngine {
     this.sound.playClick();
     this.betIndex = nextIdx;
     const betCents = BET_LEVELS_CENTS[this.betIndex];
-    this.betText.text = formatBrlCurrency(betCents);
+    this.setFittedText(this.betText, formatBrlCurrency(betCents), 126);
     this.syncBetButtonsState();
-    this.setMarquee(`APOSTA: ${formatBrlCurrency(betCents)}`);
+    this.setMarquee(`Aposta: ${formatBrlCurrency(betCents)}`);
   }
 
   private togglePaytable(open: boolean): void {
     this.sound.playClick();
+    if (open) {
+      this.menuOpen = false;
+      this.menuModalContainer.visible = false;
+      this.historyOpen = false;
+      this.historyModalContainer.visible = false;
+    }
     this.paytableOpen = open;
     this.paytableModalContainer.visible = open;
     this.syncSoundVisuals();
   }
 
-  private setMarquee(msg: string): void {
-    if (this.marqueeText && !this.destroyed) {
-      this.marqueeText.text = msg;
+  private toggleMenu(open: boolean): void {
+    this.sound.playClick();
+    if (open) {
+      this.paytableOpen = false;
+      this.paytableModalContainer.visible = false;
+      this.historyOpen = false;
+      this.historyModalContainer.visible = false;
     }
+    this.menuOpen = open;
+    this.menuModalContainer.visible = open;
+    this.syncSoundVisuals();
+  }
+
+  private toggleHistory(open: boolean): void {
+    this.sound.playClick();
+    if (open) {
+      this.paytableOpen = false;
+      this.paytableModalContainer.visible = false;
+      this.menuOpen = false;
+      this.menuModalContainer.visible = false;
+      this.refreshHistoryModalRows();
+    }
+    this.historyOpen = open;
+    this.historyModalContainer.visible = open;
+  }
+
+  private setFittedText(textNode: Text | undefined, value: string, maxWidth: number): void {
+    if (!textNode || this.destroyed) return;
+    textNode.text = value;
+    textNode.scale.set(1);
+    if (textNode.width > maxWidth && textNode.width > 0) {
+      textNode.scale.set(maxWidth / textNode.width);
+    }
+  }
+
+  private setMarquee(msg: string, isWinStyle = false): void {
+    if (!this.marqueeText || this.destroyed) return;
+    if (isWinStyle) {
+      this.marqueeText.style.fill = 0xfff59d;
+      this.marqueeText.style.fontStyle = 'italic';
+      this.marqueeText.style.stroke = { color: 0x3e0804, width: 3.6 };
+      this.marqueeText.style.dropShadow = {
+        color: 0x1a0202,
+        alpha: 0.8,
+        blur: 3,
+        distance: 1.6,
+        angle: Math.PI / 6,
+      };
+    } else {
+      this.marqueeText.style.fill = 0xffe066;
+      this.marqueeText.style.fontStyle = 'italic';
+      this.marqueeText.style.stroke = { color: 0x3e0804, width: 3.4 };
+      this.marqueeText.style.dropShadow = {
+        color: 0x1a0202,
+        alpha: 0.78,
+        blur: 2.5,
+        distance: 1.4,
+        angle: Math.PI / 6,
+      };
+    }
+    this.setFittedText(this.marqueeText, msg, 430);
   }
 
   private spawnSparks(x: number, y: number, count: number, spread = 4.6): void {
@@ -1992,6 +2447,7 @@ export class FortuneTigerEngine {
     this.winCellHaloSprites = [];
     this.winCellHalosLayer.removeChildren();
     for (let c = 0; c < 3; c++) {
+      this.reelColumns[c]?.clearDimming();
       for (let r = 0; r < 3; r++) {
         this.reelColumns[c]?.getVisibleCellNode(r)?.scale.set(1, 1);
       }
@@ -1999,11 +2455,10 @@ export class FortuneTigerEngine {
   }
 
   private spawnWinningCellHalos(): void {
-    const haloTex = this.textures.winHalo;
-    if (!haloTex) return;
+    const haloTex = this.getSmoothRadialGlowTexture();
     const startX = this.reelCenterX - this.gridWinW / 2;
     const startY = this.reelCenterY - this.gridWinH / 2;
-    const baseHaloScale = (Math.min(this.colWidth, this.rowHeight) * 1.32) / Math.max(1, haloTex.width);
+    const baseHaloScale = (Math.min(this.colWidth, this.rowHeight) * 1.15) / Math.max(1, haloTex.width);
 
     for (const coord of this.winningCellCoords) {
       const [cStr, rStr] = coord.split('_');
@@ -2017,7 +2472,7 @@ export class FortuneTigerEngine {
         startY + (r + 0.5) * this.rowHeight
       );
       halo.scale.set(baseHaloScale);
-      halo.alpha = 0.86;
+      halo.alpha = 0.85;
       this.winCellHalosLayer.addChild(halo);
       this.winCellHaloSprites.push(halo);
     }
@@ -2026,6 +2481,8 @@ export class FortuneTigerEngine {
   private async handleSpinPress(): Promise<void> {
     if (
       this.paytableOpen ||
+      this.menuOpen ||
+      this.historyOpen ||
       this.engineState !== 'IDLE' ||
       this.isSpinning ||
       this.rollup.active ||
@@ -2038,7 +2495,7 @@ export class FortuneTigerEngine {
     if (this.balanceCents < betCents) {
       this.autoMode = false;
       this.redrawModeRings();
-      this.setMarquee('SALDO INSUFICIENTE · DEPOSITE PIX');
+      this.setMarquee('Saldo Insuficiente · Deposite PIX');
       this.options.onInsufficientBalance?.();
       return;
     }
@@ -2051,11 +2508,11 @@ export class FortuneTigerEngine {
     this.clearCoins();
     this.featureEmblemContainer.visible = false;
     this.winOverlayContainer.visible = false;
-    this.winText.text = formatBrlCurrency(0);
+    this.updateWinPillDisplay(0);
     this.tigerRig?.setMode('spin');
 
     this.sound.playSpinStart();
-    this.setMarquee(this.turboMode ? 'MODO TURBO ATIVO' : 'BOA SORTE!');
+    this.setMarquee(this.turboMode ? 'Modo Turbo Ativo!' : 'Rodadas no Recurso Tigre!');
 
     const balanceBeforeSpin = this.balanceCents;
     this.setBalanceCents(balanceBeforeSpin - betCents);
@@ -2166,6 +2623,18 @@ export class FortuneTigerEngine {
     const winCents = responseData.totalWinCents;
     this.setBalanceCents(responseData.newBalanceCents);
 
+    this.spinHistory.unshift({
+      id: responseData.spinId || responseData.round_id || `${Date.now()}`,
+      timestamp: Date.now(),
+      betCents,
+      winCents,
+      multiplier: betCents > 0 ? winCents / betCents : 0,
+      isFullScreenWin: responseData.isFullScreenWin,
+    });
+    if (this.spinHistory.length > 20) {
+      this.spinHistory.length = 20;
+    }
+
     const serverTier = responseData.payout?.win_tier;
     const tier: WinTier =
       serverTier || getWinTier(winCents, betCents, responseData.isFullScreenWin);
@@ -2180,6 +2649,15 @@ export class FortuneTigerEngine {
           this.winningCellCoords.add(`${c}_${r}`);
         }
       }
+
+      // Dim non-winning symbols so winning symbols & floating 3D number stand out clearly
+      for (let c = 0; c < 3; c++) {
+        for (let r = 0; r < 3; r++) {
+          const isWinner = this.winningCellCoords.has(`${c}_${r}`);
+          this.reelColumns[c]?.setCellDimmed(r, !isWinner);
+        }
+      }
+
       this.paylineAnimTime = 0;
       this.spawnWinningCellHalos();
       this.spawnCoinBurstVfx(this.reelCenterX, this.reelCenterY, 240);
@@ -2189,19 +2667,31 @@ export class FortuneTigerEngine {
 
       if (responseData.isFullScreenWin) {
         this.shakeIntensity = 9.5;
-        this.setMarquee(`10× TELA CHEIA! +${formatBrlCurrency(winCents)}`);
+        this.setMarquee(`10× Tela Cheia! +${formatBrlCurrency(winCents)}`, true);
       } else if (tier === 'BIG_WIN' || tier === 'MEGA_WIN') {
         this.shakeIntensity = 5.5;
-        this.setMarquee(`${getWinTierLabel(tier)}! +${formatBrlCurrency(winCents)}`);
+        this.setMarquee(`${getWinTierLabel(tier)}! +${formatBrlCurrency(winCents)}`, true);
       } else {
-        this.setMarquee(`GANHO ${formatBrlCurrency(winCents)}!`);
+        this.setMarquee(`Ganho ${formatBrlCurrency(winCents)}`, true);
       }
 
       if (tier === 'BIG_WIN' || tier === 'MEGA_WIN' || tier === 'FULL_SCREEN') {
         await this.runProgressiveWinOverlay(winCents, betCents, responseData.isFullScreenWin);
       } else {
-        this.gridWinCalloutLabel.text = 'GANHO';
-        this.gridWinCalloutValue.text = formatBrlCurrency(0);
+        // Position floating 3D number over the first winning line center matching official game
+        const firstLine = responseData.winningLines[0];
+        if (firstLine) {
+          const midRow = PAYLINES[firstLine.lineIndex][1];
+          const startY = this.reelCenterY - this.gridWinH / 2;
+          this.gridWinCalloutContainer.position.set(
+            this.reelCenterX,
+            startY + (midRow + 0.5) * this.rowHeight + 34
+          );
+        } else {
+          this.gridWinCalloutContainer.position.set(this.reelCenterX, this.reelCenterY);
+        }
+        this.gridWinCalloutLabel.visible = false;
+        this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(0), 360);
         this.gridWinCalloutContainer.visible = true;
         await this.runHudOnlyRollup(winCents);
       }
@@ -2209,9 +2699,9 @@ export class FortuneTigerEngine {
       if (this.destroyed) return;
       this.options.onWinCredited?.(winCents, responseData.newBalanceCents);
     } else {
-      this.winText.text = formatBrlCurrency(0);
+      this.updateWinPillDisplay(0);
       this.tigerRig?.setMode('idle');
-      this.setMarquee('TENTE NOVAMENTE');
+      this.setMarquee('Ganhe até 2.500x!');
     }
 
     this.options.onSpinCompleted?.(responseData);
@@ -2480,9 +2970,9 @@ export class FortuneTigerEngine {
     this.sound.playClick();
     this.rollup.elapsedMs = this.rollup.durationMs;
     this.rollup.currentCents = this.rollup.targetCents;
-    this.winText.text = formatBrlCurrency(this.rollup.targetCents);
+    this.updateWinPillDisplay(this.rollup.targetCents);
     if (this.gridWinCalloutContainer.visible) {
-      this.gridWinCalloutValue.text = formatBrlCurrency(this.rollup.targetCents);
+      this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(this.rollup.targetCents), 360);
     }
 
     if (this.winOverlayContainer.visible) {
@@ -2512,8 +3002,8 @@ export class FortuneTigerEngine {
     const startX = this.reelCenterX - this.gridWinW / 2;
     const startY = this.reelCenterY - this.gridWinH / 2;
 
-    // 1. Pulse winning symbols scale smoothly up to 1.08x
-    const pulseScale = 1.04 + Math.sin(t * 7.2) * 0.04;
+    // 1. Smoothly pulse winning symbols inside the grid
+    const pulseScale = 1.11 + Math.sin(t * 7.2) * 0.035;
     for (const coord of this.winningCellCoords) {
       const [cStr, rStr] = coord.split('_');
       const c = Number(cStr);
@@ -2521,59 +3011,31 @@ export class FortuneTigerEngine {
       this.reelColumns[c]?.getVisibleCellNode(r)?.scale.set(pulseScale);
     }
 
-    // Pulse radial golden halos behind winning cells
+    // 2. Soft circular radial golden aura behind winning cells (zero ray artifacts)
     for (let i = 0; i < this.winCellHaloSprites.length; i++) {
       const halo = this.winCellHaloSprites[i];
-      halo.rotation = t * 0.65 * (i % 2 === 0 ? 1 : -1);
-      halo.alpha = 0.72 + Math.sin(t * 6.5 + i) * 0.2;
+      halo.alpha = 0.72 + Math.sin(t * 6.0 + i) * 0.16;
     }
 
-    // 2. Pulsing golden cell borders + colored payline beams 1..5 with sweeping energy orb
-    const sweepProgress = (t * 0.85) % 1;
-    const cellPulseAlpha = 0.6 + 0.38 * Math.sin(t * 8.0);
-
+    // 3. Subtle thin golden-white connection line strictly across the winning row/diagonal inside reels
+    const shimmerAlpha = 0.42 + 0.22 * Math.sin(t * 6.5);
     for (const line of this.activeWinningLines) {
-      const color = PAYLINE_COLORS[line.lineIndex] ?? 0xffd55a;
       const pts = PAYLINES[line.lineIndex].map((row, col) => ({
         x: startX + (col + 0.5) * this.colWidth,
         y: startY + (row + 0.5) * this.rowHeight,
       }));
 
       this.paylinesGfx
+        .beginPath()
         .moveTo(pts[0].x, pts[0].y)
         .lineTo(pts[1].x, pts[1].y)
         .lineTo(pts[2].x, pts[2].y)
-        .stroke({ width: 9, color, alpha: 0.34, cap: 'round', join: 'round' })
+        .stroke({ width: 4, color: 0xfde047, alpha: shimmerAlpha, cap: 'round', join: 'round' })
+        .beginPath()
         .moveTo(pts[0].x, pts[0].y)
         .lineTo(pts[1].x, pts[1].y)
         .lineTo(pts[2].x, pts[2].y)
-        .stroke({ width: 3.5, color: 0xfef08a, alpha: 0.96, cap: 'round', join: 'round' });
-
-      let orbX = pts[0].x;
-      let orbY = pts[0].y;
-      if (sweepProgress < 0.5) {
-        const localT = sweepProgress * 2;
-        orbX = pts[0].x + (pts[1].x - pts[0].x) * localT;
-        orbY = pts[0].y + (pts[1].y - pts[0].y) * localT;
-      } else {
-        const localT = (sweepProgress - 0.5) * 2;
-        orbX = pts[1].x + (pts[2].x - pts[1].x) * localT;
-        orbY = pts[1].y + (pts[2].y - pts[1].y) * localT;
-      }
-      this.paylinesGfx.circle(orbX, orbY, 9).fill({ color, alpha: 0.45 });
-      this.paylinesGfx.circle(orbX, orbY, 4.5).fill({ color: 0xffffff, alpha: 0.98 });
-
-      for (const [c, r] of line.cells) {
-        this.paylinesGfx
-          .roundRect(
-            startX + c * this.colWidth + 5,
-            startY + r * this.rowHeight + 5,
-            this.colWidth - 10,
-            this.rowHeight - 10,
-            14
-          )
-          .stroke({ width: 3.5, color: 0xffd55a, alpha: cellPulseAlpha });
-      }
+        .stroke({ width: 1.5, color: 0xffffff, alpha: shimmerAlpha + 0.2, cap: 'round', join: 'round' });
     }
   }
 
@@ -2602,10 +3064,10 @@ export class FortuneTigerEngine {
     // 2. Mascot skeletal rig
     this.tigerRig?.update(deltaMS);
 
-    // 3. Spin emerald swirl arrows
-    const swirlStep = this.isSpinning ? 0.16 : 0.016;
-    this.spinSwirlAngle += swirlStep * frameFactor;
-    this.spinSwirlContainer.rotation = this.spinSwirlAngle;
+    // 3. Spin emerald sphere shimmer pulse while spinning (no arrows)
+    this.spinCorePulseGfx.alpha = this.isSpinning
+      ? 0.25 + 0.2 * Math.sin(this.elapsedTime * 12)
+      : 0;
 
     // 4. Reel columns physics (anticipation / motionStretch + BlurFilter / overshoot)
     for (let c = 0; c < 3; c++) {
@@ -2625,7 +3087,7 @@ export class FortuneTigerEngine {
         .stroke({ width: 2.2, color: 0xfef08a, alpha: pulse });
     }
 
-    // 6. Animated payline beams, radial halos & winning cell 1.08x pulses
+    // 6. Animated payline shimmer, circular radial halos & winning cell pulses
     if (this.activeWinningLines.length > 0) {
       this.paylineAnimTime += deltaMS * 0.001;
       this.drawAnimatedPaylines(this.paylineAnimTime);
@@ -2642,12 +3104,15 @@ export class FortuneTigerEngine {
       const eased = 1 - Math.pow(1 - rawProgress, 2.1);
       const nextCents = Math.round(this.rollup.targetCents * eased);
       this.rollup.currentCents = nextCents;
-      this.winText.text = formatBrlCurrency(nextCents);
+      this.updateWinPillDisplay(nextCents);
 
       if (this.gridWinCalloutContainer.visible) {
-        this.gridWinCalloutValue.text = formatBrlCurrency(nextCents);
+        this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(nextCents), 360);
         const popScale = 1 + Math.sin(rawProgress * Math.PI) * 0.08;
         this.gridWinCalloutContainer.scale.set(popScale);
+        if (this.gridWinGlowSprite) {
+          this.gridWinGlowSprite.alpha = 0.48 + Math.sin(this.elapsedTime * 6) * 0.12;
+        }
       }
 
       if (this.rollup.elapsedMs - this.rollup.lastTickSoundMs >= 65) {
@@ -2688,9 +3153,13 @@ export class FortuneTigerEngine {
       }
 
       if (rawProgress >= 1) {
-        this.winText.text = formatBrlCurrency(this.rollup.targetCents);
+        this.updateWinPillDisplay(this.rollup.targetCents);
         if (this.gridWinCalloutContainer.visible) {
-          this.gridWinCalloutValue.text = formatBrlCurrency(this.rollup.targetCents);
+          this.setFittedText(
+            this.gridWinCalloutValue,
+            formatBrlCurrency(this.rollup.targetCents),
+            360
+          );
           this.gridWinCalloutContainer.scale.set(1);
         }
         if (this.winOverlayContainer.visible) {

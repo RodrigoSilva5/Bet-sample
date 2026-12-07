@@ -9,7 +9,7 @@ export const ASSET_URLS = {
   // 7 official symbol assets attached by user
   wild: '/assets/aistudio/Tigre_WILD_53d53d27.jpg',
   ingot: '/assets/aistudio/lingote_de_ouro_63be6463.jpg',
-  ruyi: '/assets/aistudio/Enfeite_de_Jade_Verde_fc48a761.jpg',
+  ruyi: '/assets/aistudio/1000369611-removebg-preview_0fbf3307_0fbf3307.png',
   pouch: '/assets/aistudio/saco_de_moedas_f888ad76.jpg',
   envelope: '/assets/aistudio/Hongbao_db24c7eb.jpg',
   firecracker: '/assets/aistudio/Bombinhas_a6ab41d1.jpg',
@@ -17,9 +17,14 @@ export const ASSET_URLS = {
   // User-attached Mystery Card asset
   mysteryCard: '/assets/aistudio/1796503450286_a7a03750.jpg',
 
-  // Scene, frame, mascot & VFX assets attached by user
+  // Scene, sky, mascot, 3D frame & HUD sprites
+  skyBackdrop: '/assets/aistudio/ceu_azul_48ae41ff.jpg',
+  sakuraCorners: '/assets/aistudio/sakura_corners_1796664644266.jpg',
+  templeArchFrame: '/assets/aistudio/temple_arch_frame_1796664644208.jpg',
+  tigerMascot: '/assets/aistudio/tigre_envelope_760b77b9.jpg',
+  crimsonFooterUi: '/assets/aistudio/crimson_footer_ui_1796664644224.jpg',
+  tigerSpinSphere: '/assets/aistudio/tiger_spin_sphere_1796664642472.jpg',
   pagodaStage: '/assets/aistudio/cenario_de_fundo_arquitetura_do_templo_5b4b5119.jpg',
-  tigerMascot: '/assets/aistudio/tigre_topo_de488ab6.jpg',
   gridFrame: '/assets/aistudio/Moldura_da_Grade_3x3_e_Pilares_Laterais_0ef92b7c.jpg',
   winHalo: '/assets/aistudio/Halo_d3eb3ef2.jpg',
   coinBurst: '/assets/aistudio/explos_o_leve_de_moedas_2d7c7673.jpg',
@@ -53,7 +58,7 @@ export const SYMBOL_DEFS: Record<Exclude<SymbolId, 'BLANK'>, SymbolDefinition> =
   },
   RUYI: {
     id: 'RUYI',
-    name: 'Jade Verde',
+    name: 'Ornamento de Jade',
     assetKey: 'ruyi',
     payout: 5,
     isJpgTile: false,

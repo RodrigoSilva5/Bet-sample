@@ -15,10 +15,58 @@ export interface ToastItem {
 interface ToastContainerProps {
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
+  compactTop?: boolean;
 }
 
-export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismiss }) => {
+export const ToastContainer: React.FC<ToastContainerProps> = ({
+  toasts,
+  onDismiss,
+  compactTop = false,
+}) => {
   if (toasts.length === 0) return null;
+
+  if (compactTop) {
+    const activeToast = toasts[0];
+    const isError = activeToast.type === 'error';
+    const isWarn = activeToast.type === 'warning';
+    const iconColor = isError
+      ? 'text-rose-300'
+      : isWarn
+        ? 'text-amber-300'
+        : 'text-[#fde047]';
+    const iconName = isError ? 'cancel' : isWarn ? 'warning' : 'check_circle';
+
+    return (
+      <div className="fixed top-2.5 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-192px)] max-w-[228px] pointer-events-none">
+        <div
+          key={activeToast.id}
+          className="pointer-events-auto rounded-xl px-2.5 py-1.5 bg-[#240408]/92 backdrop-blur-md border border-[#d4af37]/80 shadow-[0_8px_22px_rgba(0,0,0,0.65)] flex items-center gap-2 animate-[fadeInDown_0.22s_ease-out]"
+        >
+          <span
+            className={`material-symbols-outlined text-[16px] shrink-0 ${iconColor}`}
+            style={{ fontVariationSettings: "'FILL' 1" }}
+          >
+            {iconName}
+          </span>
+          <div className="flex flex-col flex-1 min-w-0">
+            <span className="font-sora text-[11px] font-bold text-[#fef3c7] leading-tight truncate">
+              {activeToast.title}
+            </span>
+            <span className="font-space text-[10px] text-[#fde68a]/90 leading-tight truncate tabular-nums">
+              {activeToast.message}
+            </span>
+          </div>
+          <button
+            onClick={() => onDismiss(activeToast.id)}
+            className="text-[#fde68a]/70 hover:text-white p-0.5 rounded-md cursor-pointer shrink-0"
+            title="Fechar"
+          >
+            <span className="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed top-18 inset-x-4 z-[100] max-w-sm mx-auto flex flex-col gap-2 pointer-events-none">

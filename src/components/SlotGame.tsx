@@ -53,6 +53,9 @@ export const SlotGame: React.FC<SlotGameProps> = ({
   const errorToastRef = useRef(onErrorToast);
   errorToastRef.current = onErrorToast;
 
+  const exitRef = useRef(onExit);
+  exitRef.current = onExit;
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -105,6 +108,9 @@ export const SlotGame: React.FC<SlotGameProps> = ({
       onError: (message) => {
         errorToastRef.current?.(message);
       },
+      onExit: () => {
+        exitRef.current?.();
+      },
     });
 
     engineRef.current = engine;
@@ -146,18 +152,6 @@ export const SlotGame: React.FC<SlotGameProps> = ({
       aria-label="Palco de jogo Fortune Tiger em PixiJS"
     >
       <div className="relative w-full max-w-[430px] h-dvh max-h-dvh aspect-[9/16] mx-auto overflow-hidden shadow-[0_0_70px_rgba(0,0,0,0.88)] bg-[#220206]">
-        {onExit && (
-          <button
-            type="button"
-            onClick={onExit}
-            aria-label="Voltar ao Lobby"
-            className="absolute top-2.5 left-2.5 z-30 min-h-[40px] px-3 rounded-xl bg-[#2b0408]/85 hover:bg-[#3f060d] border border-[#d4a037]/75 text-[#ffd55a] text-[12px] font-space font-bold flex items-center gap-1 backdrop-blur-sm transition-transform active:scale-95 cursor-pointer shadow-md"
-          >
-            <span className="material-symbols-outlined text-[17px]">arrow_back</span>
-            <span>Voltar</span>
-          </button>
-        )}
-
         <div ref={hostRef} className="w-full h-full" />
 
         {status === 'loading' && (

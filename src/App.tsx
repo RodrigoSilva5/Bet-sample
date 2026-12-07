@@ -500,7 +500,7 @@ export default function App() {
       };
       setTransactions((prev) => [newTx, ...prev]);
 
-      if (logItem.type === 'win') {
+      if (logItem.type === 'win' && logItem.game !== 'Fortune Tiger') {
         showToast({
           type: 'success',
           title: 'Vitória Confirmada!',
@@ -740,7 +740,7 @@ export default function App() {
   return (
     <div className="min-h-screen text-on-surface flex flex-col font-space text-[14px] antialiased selection:bg-primary-container selection:text-on-primary relative">
       {/* Toast Notification Container */}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} compactTop={isSlotView} />
 
       {/* Fixed Top Header (hidden during fullscreen 9:16 Fortune Tiger viewport) */}
       {!isSlotView && (

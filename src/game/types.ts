@@ -127,10 +127,20 @@ export interface SpinApiResponse {
   errorCode?: string;
 }
 
+export interface SpinHistoryEntry {
+  id: string;
+  timestamp: number;
+  betCents: number;
+  winCents: number;
+  multiplier: number;
+  isFullScreenWin: boolean;
+}
+
 export interface FortuneTigerEngineOptions {
   initialBalanceCents?: number;
   initialBetCents?: number;
   soundEnabled?: boolean;
+  initialHistory?: SpinHistoryEntry[];
   getSpinContext?: () => SpinContextSnapshot;
   onSpinCompleted?: (response: SpinApiResponse) => void;
   onBetCommitted?: (betCents: number, balanceAfterBetCents: number) => void;
@@ -139,4 +149,5 @@ export interface FortuneTigerEngineOptions {
   onOpenDeposit?: () => void;
   onToggleSound?: (soundEnabled: boolean) => void;
   onError?: (message: string) => void;
+  onExit?: () => void;
 }

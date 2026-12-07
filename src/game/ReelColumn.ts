@@ -5,6 +5,28 @@ import { SymbolId } from './types';
 
 export type ReelPhase = 'IDLE' | 'ANTICIPATION' | 'SPINNING' | 'OVERSHOOT';
 
+let warmShadowTexture: Texture | null = null;
+
+function getWarmShadowTexture(): Texture {
+  if (warmShadowTexture) return warmShadowTexture;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const half = size * 0.5;
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
+    grad.addColorStop(0, 'rgba(69, 24, 3, 0.44)');
+    grad.addColorStop(0.5, 'rgba(92, 36, 4, 0.22)');
+    grad.addColorStop(1, 'rgba(92, 36, 4, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  warmShadowTexture = Texture.from(canvas);
+  return warmShadowTexture;
+}
+
 export function createSymbolNode(
   symbolId: SymbolId,
   textures: Record<string, Texture>,
@@ -33,13 +55,22 @@ export function createSymbolNode(
     return node;
   }
 
-  const sprite = new Sprite(tex);
-  sprite.anchor.set(0.5);
   const w = Math.max(1, tex.width || 256);
   const h = Math.max(1, tex.height || 256);
-  // Subtle per-symbol optical weight compensation so wide/tall silhouettes look equally balanced at ~80%
-  const fillRatio = symbolId === 'WILD' ? 0.84 : symbolId === 'MYSTERY_CARD' ? 0.82 : 0.8;
+  // Standardize symbols to ~86-88% of cell width/height with optical balance
+  const fillRatio = symbolId === 'WILD' ? 0.88 : symbolId === 'MYSTERY_CARD' ? 0.87 : 0.86;
   const box = Math.min(colWidth, rowHeight) * fillRatio;
+
+  // Soft warm ambient drop-shadow behind sprite so symbols settle naturally on cream-gold reels
+  const shadowTex = getWarmShadowTexture();
+  const shadow = new Sprite(shadowTex);
+  shadow.anchor.set(0.5);
+  shadow.position.set(1.5, box * 0.11);
+  shadow.scale.set((box * 0.94) / 64, (box * 0.72) / 64);
+  node.addChild(shadow);
+
+  const sprite = new Sprite(tex);
+  sprite.anchor.set(0.5);
   const scale = box / Math.max(w, h);
   sprite.scale.set(scale);
   node.addChild(sprite);
@@ -150,6 +181,7 @@ export class ReelColumn {
       this.phase = 'ANTICIPATION';
       this.currentSpeed = 0;
     }
+    this.clearDimming();
     this.syncRowVisibility();
   }
 
@@ -200,6 +232,23 @@ export class ReelColumn {
 
   public getVisibleCellNode(row: number): Container | undefined {
     return this.cellNodes[row];
+  }
+
+  public setCellDimmed(row: number, dimmed: boolean): void {
+    const cell = this.cellNodes[row];
+    if (!cell) return;
+    cell.alpha = dimmed ? 0.72 : 1;
+    for (const child of cell.children) {
+      if (child instanceof Sprite) {
+        child.tint = dimmed ? 0x9b8e7e : 0xffffff;
+      }
+    }
+  }
+
+  public clearDimming(): void {
+    for (let r = 0; r < 3; r++) {
+      this.setCellDimmed(r, false);
+    }
   }
 
   public replaceCellSymbol(row: number, symbolId: SymbolId): void {
