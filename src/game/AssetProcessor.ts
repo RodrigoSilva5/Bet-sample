@@ -7,6 +7,9 @@ export type AssetProcessMode =
   | 'tigerMascot'
   | 'skyBackdrop'
   | 'sakuraBranches'
+  | 'templeRoof'
+  | 'archCornice'
+  | 'reelFrameOnly'
   | 'templeArchFrame'
   | 'pagodaArch'
   | 'gridFrame'
@@ -266,27 +269,125 @@ function cropCanvasToOpaqueBounds(
   return { canvas: out, bounds: { minX, minY, cw, ch } };
 }
 
+/**
+ * Removes tiny disconnected opaque islands (JPEG noise specks, corner artifacts,
+ * stray bottom-margin compression pixels) that would otherwise spoil tight cropping.
+ */
+function removeSmallOpaqueIslands(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  minComponentPixels: number,
+  alphaThreshold = 24
+): void {
+  const total = w * h;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  const component = new Int32Array(total);
+
+  for (let start = 0; start < total; start++) {
+    if (visited[start] || data[start * 4 + 3] <= alphaThreshold) continue;
+    let head = 0;
+    let tail = 0;
+    visited[start] = 1;
+    queue[tail++] = start;
+
+    while (head < tail) {
+      const idx = queue[head++];
+      component[head - 1] = idx;
+      const x = idx % w;
+      const y = (idx - x) / w;
+
+      const neighbors = [
+        x > 0 ? idx - 1 : -1,
+        x + 1 < w ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y + 1 < h ? idx + w : -1,
+      ];
+      for (const n of neighbors) {
+        if (n >= 0 && !visited[n] && data[n * 4 + 3] > alphaThreshold) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+
+    if (tail < minComponentPixels) {
+      for (let i = 0; i < tail; i++) {
+        data[component[i] * 4 + 3] = 0;
+      }
+    }
+  }
+}
+
+function medianNumber(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length * 0.5)] ?? 0;
+}
+
 function detectCenterTransparentRect(
   data: Uint8ClampedArray,
   w: number,
   h: number,
-  seedCenterY = 0.62
+  seedCenterY = 0.58
 ): { x: number; y: number; w: number; h: number } {
   const cx = Math.floor(w * 0.5);
   const cy = Math.floor(h * seedCenterY);
 
-  let left = cx;
-  while (left > 0 && data[(cy * w + left) * 4 + 3] < 32) left--;
-  let right = cx;
-  while (right < w - 1 && data[(cy * w + right) * 4 + 3] < 32) right++;
-  let top = cy;
-  while (top > 0 && data[(top * w + cx) * 4 + 3] < 32) top--;
-  let bottom = cy;
-  while (bottom < h - 1 && data[(bottom * w + cx) * 4 + 3] < 32) bottom--;
+  const isOpaqueSpan = (px: number, py: number, dx: number, dy: number): boolean => {
+    let solid = 0;
+    for (let step = 0; step < 3; step++) {
+      const sx = Math.max(0, Math.min(w - 1, px + dx * step));
+      const sy = Math.max(0, Math.min(h - 1, py + dy * step));
+      if (data[(sy * w + sx) * 4 + 3] >= 48) solid++;
+    }
+    return solid >= 2;
+  };
 
-  // Fallback safe proportions if detection fails
+  const leftHits: number[] = [];
+  const rightHits: number[] = [];
+  for (let offsetY = -36; offsetY <= 36; offsetY += 9) {
+    const sy = Math.max(1, Math.min(h - 2, cy + offsetY));
+    let l = cx;
+    while (l > 0 && !isOpaqueSpan(l, sy, -1, 0)) l--;
+    let r = cx;
+    while (r < w - 1 && !isOpaqueSpan(r, sy, 1, 0)) r++;
+    if (r - l > w * 0.3) {
+      leftHits.push(l);
+      rightHits.push(r);
+    }
+  }
+
+  const topHits: number[] = [];
+  const bottomHits: number[] = [];
+  for (let offsetX = -48; offsetX <= 48; offsetX += 12) {
+    const sx = Math.max(1, Math.min(w - 2, cx + offsetX));
+    let t = cy;
+    while (t > 0 && !isOpaqueSpan(sx, t, 0, -1)) t--;
+    let b = cy;
+    while (b < h - 1 && !isOpaqueSpan(sx, b, 0, 1)) b++;
+    if (b - t > h * 0.35) {
+      topHits.push(t);
+      bottomHits.push(b);
+    }
+  }
+
+  if (
+    leftHits.length === 0 ||
+    rightHits.length === 0 ||
+    topHits.length === 0 ||
+    bottomHits.length === 0
+  ) {
+    return { x: 0.08, y: 0.07, w: 0.84, h: 0.89 };
+  }
+
+  const left = medianNumber(leftHits);
+  const right = medianNumber(rightHits);
+  const top = medianNumber(topHits);
+  const bottom = medianNumber(bottomHits);
+
   if (right - left < w * 0.35 || bottom - top < h * 0.35) {
-    return { x: 0.08, y: 0.34, w: 0.84, h: 0.62 };
+    return { x: 0.08, y: 0.07, w: 0.84, h: 0.89 };
   }
 
   return {
@@ -348,17 +449,128 @@ export async function processGameAssetTexture(
       return { texture: Texture.from(canvas) };
     }
 
+    if (mode === 'templeRoof') {
+      const seeds = getBorderSeeds(w, h);
+      const cx = Math.floor(w * 0.5);
+      for (let dy = -20; dy <= 20; dy += 10) {
+        for (let dx = -30; dx <= 30; dx += 10) {
+          seeds.push([cx + dx, Math.floor(h * 0.82) + dy]);
+        }
+      }
+      floodFillBackground(
+        data,
+        w,
+        h,
+        (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const chroma = Math.max(r, g, b) - minC;
+          return minC >= 232 && chroma <= 18;
+        },
+        seeds,
+        204,
+        28
+      );
+      removeSmallOpaqueIslands(data, w, h, 80);
+      ctx.putImageData(imageData, 0, 0);
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 20, 2);
+      return { texture: Texture.from(cropped.canvas) };
+    }
+
+    if (mode === 'archCornice') {
+      // Strip white exterior + bright cream/beige interior of the arched niche so blue sky stays visible behind Tiger
+      const seeds = getBorderSeeds(w, h);
+      const cx = Math.floor(w * 0.5);
+      for (let dy = -30; dy <= 30; dy += 10) {
+        for (let dx = -25; dx <= 25; dx += 10) {
+          seeds.push([cx + dx, Math.floor(h * 0.56) + dy]);
+        }
+      }
+      floodFillBackground(
+        data,
+        w,
+        h,
+        (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const chroma = Math.max(r, g, b) - minC;
+          return minC >= 224 && chroma <= 28;
+        },
+        seeds,
+        198,
+        36
+      );
+      removeSmallOpaqueIslands(data, w, h, 80);
+      ctx.putImageData(imageData, 0, 0);
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
+      return { texture: Texture.from(cropped.canvas) };
+    }
+
+    if (mode === 'reelFrameOnly') {
+      // Slice off the top shallow arch above the gold cornice dragon scrolls (y < 0.282*h),
+      // leaving ONLY the crisp gold cornice bar + slim crimson pillars (4,2,1,3,5 & 5,2,1,3,4) + bottom gold bar.
+      const sliceY = Math.floor(h * 0.282);
+      const sliceH = Math.max(1, h - sliceY);
+      const slicedCanvas = document.createElement('canvas');
+      slicedCanvas.width = w;
+      slicedCanvas.height = sliceH;
+      const slicedCtx = slicedCanvas.getContext('2d', { willReadFrequently: true });
+      if (!slicedCtx) {
+        return { texture: Texture.from(canvas) };
+      }
+      slicedCtx.drawImage(canvas, 0, sliceY, w, sliceH, 0, 0, w, sliceH);
+      const slicedImg = slicedCtx.getImageData(0, 0, w, sliceH);
+      const sData = slicedImg.data;
+
+      const seeds = getBorderSeeds(w, sliceH);
+      const cx = Math.floor(w * 0.5);
+      const reelCy = Math.floor(sliceH * 0.54);
+      for (let dy = -45; dy <= 45; dy += 9) {
+        for (let dx = -45; dx <= 45; dx += 9) {
+          seeds.push([cx + dx, reelCy + dy]);
+        }
+      }
+
+      floodFillBackground(
+        sData,
+        w,
+        sliceH,
+        (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const chroma = Math.max(r, g, b) - minC;
+          return minC >= 198 && chroma <= 24;
+        },
+        seeds,
+        176,
+        34
+      );
+      removeSmallOpaqueIslands(sData, w, sliceH, 120);
+      slicedCtx.putImageData(slicedImg, 0, 0);
+
+      const cropped = cropCanvasToOpaqueBounds(slicedCanvas, sData, w, sliceH, 20, 2);
+      const croppedCtx = cropped.canvas.getContext('2d');
+      const croppedData = croppedCtx
+        ? croppedCtx.getImageData(0, 0, cropped.canvas.width, cropped.canvas.height).data
+        : sData;
+      const innerRect = detectCenterTransparentRect(
+        croppedData,
+        cropped.canvas.width,
+        cropped.canvas.height,
+        0.54
+      );
+      return {
+        texture: Texture.from(cropped.canvas),
+        innerRect,
+      };
+    }
+
     if (mode === 'templeArchFrame') {
       // Seed outer border, upper wooden archway opening (for Tiger + sky), and center 3x3 reel window
       const seeds = getBorderSeeds(w, h);
       const cx = Math.floor(w * 0.5);
-      // Upper archway opening seeds
       for (let dy = -14; dy <= 14; dy += 7) {
         for (let dx = -24; dx <= 24; dx += 8) {
           seeds.push([cx + dx, Math.floor(h * 0.25) + dy]);
         }
       }
-      // Center 3x3 reel window seeds
       const reelCy = Math.floor(h * 0.62);
       for (let dy = -40; dy <= 40; dy += 10) {
         for (let dx = -40; dx <= 40; dx += 10) {
@@ -379,63 +591,21 @@ export async function processGameAssetTexture(
         176,
         34
       );
-
+      removeSmallOpaqueIslands(data, w, h, 120);
       ctx.putImageData(imageData, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
-      const cw = cropped.canvas.width;
-      const ch = cropped.canvas.height;
-
-      // Splice extra vertical height into the straight red wooden pilasters right above the gold cornice
-      // so the open archway matches the tall vaulted proportions of the official Fortune Tiger stage.
-      const bandTop = Math.floor(ch * 0.258);
-      const bandBottom = Math.floor(ch * 0.284);
-      const bandH = Math.max(8, bandBottom - bandTop);
-      const extraArchH = Math.round(ch * 0.11);
-
-      const extendedCanvas = document.createElement('canvas');
-      extendedCanvas.width = cw;
-      extendedCanvas.height = ch + extraArchH;
-      const extCtx = extendedCanvas.getContext('2d');
-      let finalCanvas = cropped.canvas;
-      if (extCtx) {
-        extCtx.drawImage(cropped.canvas, 0, 0, cw, bandTop, 0, 0, cw, bandTop);
-        extCtx.drawImage(
-          cropped.canvas,
-          0,
-          bandTop,
-          cw,
-          bandH,
-          0,
-          bandTop,
-          cw,
-          bandH + extraArchH
-        );
-        extCtx.drawImage(
-          cropped.canvas,
-          0,
-          bandBottom,
-          cw,
-          ch - bandBottom,
-          0,
-          bandBottom + extraArchH,
-          cw,
-          ch - bandBottom
-        );
-        finalCanvas = extendedCanvas;
-      }
-
-      const finalCtx = finalCanvas.getContext('2d');
-      const finalData = finalCtx
-        ? finalCtx.getImageData(0, 0, finalCanvas.width, finalCanvas.height).data
+      const croppedCtx = cropped.canvas.getContext('2d');
+      const croppedData = croppedCtx
+        ? croppedCtx.getImageData(0, 0, cropped.canvas.width, cropped.canvas.height).data
         : data;
       const innerRect = detectCenterTransparentRect(
-        finalData,
-        finalCanvas.width,
-        finalCanvas.height,
-        0.68
+        croppedData,
+        cropped.canvas.width,
+        cropped.canvas.height,
+        0.64
       );
       return {
-        texture: Texture.from(finalCanvas),
+        texture: Texture.from(cropped.canvas),
         innerRect,
       };
     }
@@ -524,14 +694,18 @@ export async function processGameAssetTexture(
         }
       }
 
+      removeSmallOpaqueIslands(data, w, h, 48);
       ctx.putImageData(imageData, 0, 0);
-      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 16, 2);
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
       return { texture: Texture.from(cropped.canvas) };
     }
 
     if (mode === 'symbolStrictOuter' || mode === 'tigerMascot') {
-      // Strict edge-connected BFS so white tiger fur/belly/teeth are 100% preserved
+      // Strict edge-connected BFS so white tiger fur/belly/teeth are 100% preserved,
+      // plus small-island cleanup so stray JPEG margin specks never distort tight bounds.
       const seeds = getBorderSeeds(w, h);
+      const minRgb = mode === 'tigerMascot' ? 236 : 242;
+      const maxChroma = mode === 'tigerMascot' ? 16 : 14;
       floodFillBackground(
         data,
         w,
@@ -539,15 +713,23 @@ export async function processGameAssetTexture(
         (r, g, b) => {
           const minC = Math.min(r, g, b);
           const chroma = Math.max(r, g, b) - minC;
-          return minC >= 245 && chroma <= 10;
+          return minC >= minRgb && chroma <= maxChroma;
         },
         seeds,
-        222,
-        20
+        mode === 'tigerMascot' ? 214 : 218,
+        mode === 'tigerMascot' ? 26 : 22
       );
 
+      removeSmallOpaqueIslands(data, w, h, mode === 'tigerMascot' ? 220 : 64);
       ctx.putImageData(imageData, 0, 0);
-      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 16, 2);
+      const cropped = cropCanvasToOpaqueBounds(
+        canvas,
+        data,
+        w,
+        h,
+        mode === 'tigerMascot' ? 28 : 18,
+        2
+      );
       return { texture: Texture.from(cropped.canvas) };
     }
 

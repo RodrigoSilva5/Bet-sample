@@ -109,9 +109,9 @@ export class FortuneTigerEngine {
 
   // Mascot & Temple Arch Frame
   private tigerRig: TigerSkeletonRig | null = null;
-  private templeFrameInnerRect = { x: 0.08, y: 0.34, w: 0.84, h: 0.62 };
-  private frameBounds = { x: 0, y: 24, w: DESIGN_WIDTH, h: 666 };
-  private footerTopY = 688;
+  private templeFrameInnerRect = { x: 0.08, y: 0.07, w: 0.84, h: 0.89 };
+  private frameBounds = { x: -3, y: 218, w: DESIGN_WIDTH + 6, h: 466 };
+  private footerTopY = 682;
 
   // Reels & Grid
   private reelColumns: ReelColumn[] = [];
@@ -281,7 +281,9 @@ export class FortuneTigerEngine {
         { key: 'mysteryCard', mode: 'symbolStrictOuter' },
         { key: 'skyBackdrop', mode: 'skyBackdrop' },
         { key: 'sakuraCorners', mode: 'sakuraBranches' },
-        { key: 'templeArchFrame', mode: 'templeArchFrame' },
+        { key: 'templeRoof', mode: 'templeRoof' },
+        { key: 'archCornice', mode: 'archCornice' },
+        { key: 'templeArchFrame', mode: 'reelFrameOnly' },
         { key: 'tigerMascot', mode: 'tigerMascot' },
         { key: 'crimsonFooterUi', mode: 'raw' },
         { key: 'tigerSpinSphere', mode: 'symbolStrictOuter' },
@@ -510,18 +512,18 @@ export class FortuneTigerEngine {
   }
 
   private buildViewportBackdrop(): void {
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 14; i++) {
       const ember = new Graphics();
-      const radius = 1.5 + (i % 3) * 1.0;
+      const radius = 1.4 + (i % 3) * 0.9;
       ember
         .circle(0, 0, radius)
-        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfb923c, alpha: 0.4 });
-      ember.position.set(((i * 97) % 1200) + 20, (i * 73) % 800);
+        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfb923c, alpha: 0.36 });
+      ember.position.set(((i * 97) % 1200) + 20, 480 + ((i * 73) % 420));
       this.viewportBgContainer.addChild(ember);
       this.viewportEmbers.push({
         gfx: ember,
-        speedY: 0.015 + (i % 4) * 0.007,
-        driftX: ((i % 3) - 1) * 0.01 + 0.005,
+        speedY: 0.014 + (i % 4) * 0.006,
+        driftX: ((i % 3) - 1) * 0.01 + 0.004,
         phase: i * 0.85,
       });
     }
@@ -530,20 +532,40 @@ export class FortuneTigerEngine {
   private drawViewportBackdrop(w: number, h: number): void {
     const g = this.viewportBgGfx;
     g.clear();
-    g.rect(0, 0, w, h).fill(0x220206);
 
-    const cx = w * 0.5;
-    const cy = h * 0.36;
-    const maxR = Math.max(w, h) * 0.72;
+    // Seamless full-bleed 20:9 mobile backdrop: sky-blue top half & deep ruby-crimson bottom half
+    const skySplitY = Math.round(h * 0.44);
+    const topSkyGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0x5caaf5 },
+        { offset: 0.55, color: 0x7dc2fa },
+        { offset: 1, color: 0xaad9fd },
+      ],
+    });
+    g.rect(0, 0, w, skySplitY).fill(topSkyGrad);
 
-    g.circle(cx, cy, maxR).fill({ color: 0x56050d, alpha: 0.52 });
-    g.circle(cx, h * 0.25, Math.min(w, h) * 0.52).fill({ color: 0x990c18, alpha: 0.4 });
-    g.circle(cx, h * 0.16, Math.min(w, h) * 0.32).fill({ color: 0xc81e2b, alpha: 0.24 });
+    const botRubyGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0x6b0608 },
+        { offset: 0.55, color: 0x4b0406 },
+        { offset: 1, color: 0x2a0204 },
+      ],
+    });
+    g.rect(0, skySplitY, w, h - skySplitY).fill(botRubyGrad);
 
     for (let i = 0; i < this.viewportEmbers.length; i++) {
       const ember = this.viewportEmbers[i];
-      if (ember.gfx.x > w || ember.gfx.y > h) {
-        ember.gfx.position.set((i * 97) % Math.max(1, w), (i * 73) % Math.max(1, h));
+      if (ember.gfx.x > w || ember.gfx.y > h || ember.gfx.y < skySplitY) {
+        ember.gfx.position.set(
+          (i * 97) % Math.max(1, w),
+          skySplitY + ((i * 73) % Math.max(1, h - skySplitY))
+        );
       }
     }
   }
@@ -572,31 +594,33 @@ export class FortuneTigerEngine {
   private buildBackgroundLayer(): void {
     const bgLayer = this.layers.getLayer(LayerZ.BACKGROUND);
 
-    // Pre-compute exact 3D templeArchFrame placement so sky, tiger, reels & footer align seamlessly
+    // Pre-compute exact 3x3 reel frame placement (gold cornice bar down to bottom gold bar)
     const frameTex = this.textures.templeArchFrame;
     if (frameTex) {
       const targetW = DESIGN_WIDTH + 6;
-      const frameTopY = 26;
-      const frameBottomY = 688;
-      const frameH = frameBottomY - frameTopY;
+      const scale = targetW / Math.max(1, frameTex.width);
+      const naturalH = frameTex.height * scale;
+      const frameH = Math.max(430, Math.min(474, naturalH));
+      const frameBottomY = 684;
       this.frameBounds = {
         x: (DESIGN_WIDTH - targetW) * 0.5,
-        y: frameTopY,
+        y: frameBottomY - frameH,
         w: targetW,
         h: frameH,
       };
       this.footerTopY = frameBottomY - 2;
     }
 
-    // 1. Base ruby-crimson stage underneath reels/HUD
+    // 1. Base ruby-crimson stage underneath reels/HUD (with downward bleed for 20:9 screens)
     const baseRect = new Graphics();
-    baseRect.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill(0x5a0606);
+    baseRect.rect(0, 230, DESIGN_WIDTH, DESIGN_HEIGHT + 120).fill(0x5a0606);
     bgLayer.addChild(baseRect);
 
-    // 2. Top Header: Vibrant Sky Blue + Delicate Sakura Blossom Branches in upper corners
-    const skyClipH = Math.max(296, this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y + 8);
+    // 2. Top Header: Sky Blue extended upward above y=0 for seamless 20:9 mobile bleed + Sakura Corners
+    const corniceY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
+    const skyClipH = Math.max(256, corniceY + 10);
     const skyClipMask = new Graphics();
-    skyClipMask.rect(0, 0, DESIGN_WIDTH, skyClipH).fill(0xffffff);
+    skyClipMask.rect(0, -320, DESIGN_WIDTH, skyClipH + 320).fill(0xffffff);
     bgLayer.addChild(skyClipMask);
 
     const skyContainer = new Container();
@@ -608,13 +632,13 @@ export class FortuneTigerEngine {
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 0x62aef6 },
-        { offset: 0.65, color: 0x91ccf9 },
-        { offset: 1, color: 0xbae0fd },
+        { offset: 0, color: 0x5caaf5 },
+        { offset: 0.68, color: 0x8bc9fa },
+        { offset: 1, color: 0xbbe1fe },
       ],
     });
     const skyBase = new Graphics();
-    skyBase.rect(0, 0, DESIGN_WIDTH, skyClipH + 10).fill(skyGrad);
+    skyBase.rect(0, -320, DESIGN_WIDTH, skyClipH + 330).fill(skyGrad);
     skyContainer.addChild(skyBase);
 
     const skyTex = this.textures.skyBackdrop;
@@ -623,10 +647,10 @@ export class FortuneTigerEngine {
       skySprite.anchor.set(0.5, 0);
       const scale = Math.max(
         DESIGN_WIDTH / Math.max(1, skyTex.width),
-        skyClipH / Math.max(1, skyTex.height)
+        (skyClipH + 140) / Math.max(1, skyTex.height)
       );
       skySprite.scale.set(scale);
-      skySprite.position.set(DESIGN_WIDTH * 0.5, 0);
+      skySprite.position.set(DESIGN_WIDTH * 0.5, -140);
       skySprite.alpha = 0.96;
       skyContainer.addChild(skySprite);
     }
@@ -638,18 +662,18 @@ export class FortuneTigerEngine {
       sakuraSprite.anchor.set(0.5, 0);
       const sScale = DESIGN_WIDTH / Math.max(1, sakuraTex.width);
       sakuraSprite.scale.set(sScale);
-      sakuraSprite.position.set(DESIGN_WIDTH * 0.5, -2);
+      sakuraSprite.position.set(DESIGN_WIDTH * 0.5, 0);
       skyContainer.addChild(sakuraSprite);
     }
 
-    // Warm golden ambient embers floating across the stage
-    for (let i = 0; i < 12; i++) {
+    // Warm golden ambient embers floating over lower temple/footer area (never dark specks in sky)
+    for (let i = 0; i < 10; i++) {
       const ember = new Graphics();
       const radius = 1.3 + (i % 3) * 0.75;
       ember
         .circle(0, 0, radius)
-        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfef08a, alpha: 0.45 });
-      ember.position.set((i * 53) % DESIGN_WIDTH, (i * 87) % DESIGN_HEIGHT);
+        .fill({ color: i % 2 === 0 ? 0xffd55a : 0xfef08a, alpha: 0.42 });
+      ember.position.set((i * 53) % DESIGN_WIDTH, 280 + ((i * 87) % (DESIGN_HEIGHT - 280)));
       bgLayer.addChild(ember);
       this.embers.push({
         gfx: ember,
@@ -662,23 +686,47 @@ export class FortuneTigerEngine {
 
   private buildMascotAndPagodaLayers(): void {
     const mascotLayer = this.layers.getLayer(LayerZ.MASCOT);
-    const tigerTex = this.textures.tigerMascot;
+    const corniceY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
 
-    // Position the Tiger mascot cleanly inside the open wooden archway above the gold cornice
-    const archBottomY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
-    const archPeakY = this.frameBounds.y + this.frameBounds.h * 0.175;
-    const openArchH = Math.max(104, archBottomY - archPeakY);
-    const desiredTigerHeight = Math.min(182, openArchH * 1.38);
+    // 1. Subtle arched cornice rim behind the temple archway for soft architectural depth
+    const corniceTex = this.textures.archCornice;
+    if (corniceTex) {
+      const corniceSprite = new Sprite(corniceTex);
+      corniceSprite.anchor.set(0.5, 1);
+      corniceSprite.width = 228;
+      corniceSprite.height = 128;
+      corniceSprite.position.set(DESIGN_WIDTH * 0.5, corniceY + 6);
+      corniceSprite.alpha = 0.68;
+      mascotLayer.addChild(corniceSprite);
+    }
+
+    // 2. User-provided Curved Emerald Temple Roof + Wide Crimson Archway + Gold Lanterns
+    const roofTex = this.textures.templeRoof;
+    if (roofTex) {
+      const roofSprite = new Sprite(roofTex);
+      roofSprite.anchor.set(0.5, 1);
+      const targetRoofW = DESIGN_WIDTH + 16;
+      const naturalRoofH = roofTex.height * (targetRoofW / Math.max(1, roofTex.width));
+      const maxRoofH = Math.max(220, corniceY + 8);
+      roofSprite.width = targetRoofW;
+      roofSprite.height = Math.min(maxRoofH, naturalRoofH * 0.78);
+      roofSprite.position.set(DESIGN_WIDTH * 0.5, corniceY + 12);
+      mascotLayer.addChild(roofSprite);
+    }
+
+    // 3. Large Tiger Mascot framed inside the wide arch, chest resting cleanly behind gold cornice bar
+    const tigerTex = this.textures.tigerMascot;
+    const desiredTigerHeight = 172;
     const tigerScale = tigerTex
       ? desiredTigerHeight / Math.max(1, tigerTex.height)
-      : 0.32;
+      : 0.34;
 
-    const tigerCenterY = archBottomY - desiredTigerHeight * 0.29;
-    this.tigerRig = new TigerSkeletonRig(tigerTex, 278, tigerCenterY, tigerScale);
+    const tigerCenterY = corniceY - desiredTigerHeight * 0.24;
+    this.tigerRig = new TigerSkeletonRig(tigerTex, 274, tigerCenterY, tigerScale);
 
-    // Clip lower torso cleanly at the horizontal gold cornice so it never peeks behind reels
+    // Clip lower waist cleanly at the horizontal gold cornice so it never bleeds into the 3x3 reels
     const tigerClip = new Graphics();
-    tigerClip.rect(0, 0, DESIGN_WIDTH, archBottomY + 2).fill(0xffffff);
+    tigerClip.rect(0, -120, DESIGN_WIDTH, corniceY + 122).fill(0xffffff);
     mascotLayer.addChild(tigerClip);
     this.tigerRig.mask = tigerClip;
     mascotLayer.addChild(this.tigerRig);
@@ -715,12 +763,12 @@ export class FortuneTigerEngine {
       ],
     });
     const wellBg = new Graphics();
-    wellBg.rect(startX - 4, startY - 4, this.gridWinW + 8, this.gridWinH + 8).fill(sandyBgGrad);
+    wellBg.rect(startX, startY, this.gridWinW, this.gridWinH).fill(sandyBgGrad);
     reelsLayer.addChild(wellBg);
 
-    // 2. Mask placed cleanly in maskLayer so only 3x3 reel window renders
+    // 2. Mask placed cleanly in maskLayer so only 3x3 reel window renders (0px leak above cornice)
     const reelMask = new Graphics();
-    reelMask.rect(startX - 2, startY - 2, this.gridWinW + 4, this.gridWinH + 4).fill(0xffffff);
+    reelMask.rect(startX, startY, this.gridWinW, this.gridWinH).fill(0xffffff);
     maskLayer.addChild(reelMask);
 
     const maskedReelsContainer = new Container();
@@ -952,12 +1000,12 @@ export class FortuneTigerEngine {
   }
 
   private buildGridTrophyButton(gridLayer: Container, cy: number): void {
-    const cx = DESIGN_WIDTH - 22;
+    const cx = DESIGN_WIDTH - 24;
     const btn = new Container();
     btn.position.set(cx, cy);
     btn.eventMode = 'static';
     btn.cursor = 'pointer';
-    btn.hitArea = new Circle(0, 0, 20);
+    btn.hitArea = new Circle(0, 0, 22);
 
     const rimGrad = new FillGradient({
       type: 'linear',
@@ -1128,9 +1176,9 @@ export class FortuneTigerEngine {
 
     const footerY = this.footerTopY;
 
-    // 1. Base ruby-crimson footer fill + 3D Painted Crimson Footer UI Sprite (ribbon + gold volutas + corner wave flourishes)
+    // 1. Base ruby-crimson footer fill + downward bleed for 20:9 displays + 3D Crimson Footer UI Sprite
     const hudBase = new Graphics();
-    hudBase.rect(0, footerY, DESIGN_WIDTH, DESIGN_HEIGHT - footerY).fill(0x6b0608);
+    hudBase.rect(0, footerY, DESIGN_WIDTH, DESIGN_HEIGHT - footerY + 320).fill(0x5a0606);
     hudLayer.addChild(hudBase);
 
     const footerTex = this.textures.crimsonFooterUi;
@@ -1292,13 +1340,13 @@ export class FortuneTigerEngine {
     hudLayer.addChild(betGroup);
 
     // 4. Symmetric Bottom Action Controls Row: (Turbo) (-) [3D Tiger-Ear Emerald Spin] (+) (Auto) + discreet [≡]
-    const controlsY = 876;
+    const controlsY = 874;
 
     this.turboBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
       58,
       controlsY,
-      22,
+      23,
       '',
       this.turboRingGfx,
       (g) => {
@@ -1316,13 +1364,13 @@ export class FortuneTigerEngine {
 
     this.minusBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      142,
+      148,
       controlsY,
-      24,
+      25,
       '',
       null,
       (g) => {
-        g.roundRect(-8, -1.6, 16, 3.2, 1.6).fill(0xfef3c7);
+        g.roundRect(-8.5, -1.7, 17, 3.4, 1.7).fill(0xfef3c7);
       },
       () => this.changeBet(-1)
     );
@@ -1331,14 +1379,14 @@ export class FortuneTigerEngine {
 
     this.plusBtnContainer = this.buildSecondaryControlButton(
       hudLayer,
-      398,
+      392,
       controlsY,
-      24,
+      25,
       '',
       null,
       (g) => {
-        g.roundRect(-8, -1.6, 16, 3.2, 1.6).fill(0xfef3c7);
-        g.roundRect(-1.6, -8, 3.2, 16, 1.6).fill(0xfef3c7);
+        g.roundRect(-8.5, -1.7, 17, 3.4, 1.7).fill(0xfef3c7);
+        g.roundRect(-1.7, -8.5, 3.4, 17, 1.7).fill(0xfef3c7);
       },
       () => this.changeBet(1)
     );
@@ -1347,7 +1395,7 @@ export class FortuneTigerEngine {
       hudLayer,
       482,
       controlsY,
-      22,
+      23,
       '',
       this.autoRingGfx,
       (g) => {
@@ -1462,24 +1510,24 @@ export class FortuneTigerEngine {
     this.spinBtnContainer.position.set(x, y);
     this.spinBtnContainer.eventMode = 'static';
     this.spinBtnContainer.cursor = 'pointer';
-    this.spinBtnContainer.hitArea = new Circle(0, 0, 56);
+    this.spinBtnContainer.hitArea = new Circle(0, 0, 62);
 
     // Drop shadow behind sculpted 3D tiger-head spin sphere
     const shadow = new Graphics();
-    shadow.circle(0, 6, 54).fill({ color: 0x240203, alpha: 0.6 });
+    shadow.circle(0, 7, 60).fill({ color: 0x240203, alpha: 0.62 });
     this.spinBtnContainer.addChild(shadow);
 
     const spinTex = this.textures.tigerSpinSphere;
     if (spinTex) {
       const spinSprite = new Sprite(spinTex);
       spinSprite.anchor.set(0.5);
-      const scale = 114 / Math.max(1, spinTex.width);
+      const scale = 128 / Math.max(1, spinTex.width);
       spinSprite.scale.set(scale);
       this.spinBtnContainer.addChild(spinSprite);
     }
 
     // Subtle emerald shimmer overlay pulsed while spinning
-    this.spinCorePulseGfx.circle(0, 0, 38).fill({ color: 0x6ee7b7, alpha: 0.25 });
+    this.spinCorePulseGfx.circle(0, 0, 42).fill({ color: 0x6ee7b7, alpha: 0.25 });
     this.spinCorePulseGfx.alpha = 0;
     this.spinBtnContainer.addChild(this.spinCorePulseGfx);
 

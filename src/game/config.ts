@@ -11,7 +11,7 @@ export const ASSET_URLS = {
   ingot: '/assets/aistudio/lingote_de_ouro_63be6463.jpg',
   ruyi: '/assets/aistudio/1000369611-removebg-preview_0fbf3307_0fbf3307.png',
   pouch: '/assets/aistudio/saco_de_moedas_f888ad76.jpg',
-  envelope: '/assets/aistudio/Hongbao_db24c7eb.jpg',
+  envelope: '/assets/aistudio/hongbao1_38423b07.jpg',
   firecracker: '/assets/aistudio/Bombinhas_a6ab41d1.jpg',
   orange: '/assets/aistudio/Tangerina_a838730c.jpg',
   // User-attached Mystery Card asset
@@ -20,6 +20,8 @@ export const ASSET_URLS = {
   // Scene, sky, mascot, 3D frame & HUD sprites
   skyBackdrop: '/assets/aistudio/ceu_azul_48ae41ff.jpg',
   sakuraCorners: '/assets/aistudio/sakura_corners_1796664644266.jpg',
+  templeRoof: '/assets/aistudio/telhado_8eea8688.jpg',
+  archCornice: '/assets/aistudio/cornijq_6cbd3163.jpg',
   templeArchFrame: '/assets/aistudio/temple_arch_frame_1796664644208.jpg',
   tigerMascot: '/assets/aistudio/tigre_envelope_760b77b9.jpg',
   crimsonFooterUi: '/assets/aistudio/crimson_footer_ui_1796664644224.jpg',
