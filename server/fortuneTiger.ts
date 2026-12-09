@@ -747,9 +747,23 @@ export function executePureSlotSpin(params: {
   }
 
   if (params.consecutiveLosses >= DRY_SPELL_HARD_CAP && evalResult.totalWinCents === 0) {
-    injectDrySpellLowHit(finalMatrix, randInt);
-    if (!mysteryReveal.triggered && !triggerFeature) {
-      initialMatrix = cloneMatrix(finalMatrix);
+    if (triggerFeature && tigreDaSorte.targetSymbol && tigreDaSorte.steps.length > 0) {
+      const lineRows = PAYLINES[randInt(0, PAYLINES.length)];
+      const lastStep = tigreDaSorte.steps[tigreDaSorte.steps.length - 1];
+      for (let c = 0; c < 3; c++) {
+        const r = lineRows[c];
+        if (finalMatrix[c][r] === 'BLANK') {
+          finalMatrix[c][r] = tigreDaSorte.targetSymbol;
+          lastStep.matrix[c][r] = tigreDaSorte.targetSymbol;
+          lastStep.lockedMask[c][r] = true;
+          lastStep.newlyLockedCells.push([c, r]);
+        }
+      }
+    } else {
+      injectDrySpellLowHit(finalMatrix, randInt);
+      if (!mysteryReveal.triggered && !triggerFeature) {
+        initialMatrix = cloneMatrix(finalMatrix);
+      }
     }
     evalResult = evaluatePaylines(finalMatrix, params.betCents);
   }

@@ -36,16 +36,8 @@ export function createSymbolNode(
   const node = new Container();
   node.label = symbolId;
 
-  const targetBox = Math.min(colWidth, rowHeight) * 0.8;
-
   if (symbolId === 'BLANK') {
-    // Subtle translucent warm cream-gold recess shown only during Tigre da Sorte respins
-    const blankTile = new Graphics();
-    blankTile
-      .roundRect(-targetBox / 2, -targetBox / 2, targetBox, targetBox, 14)
-      .fill({ color: 0xb45309, alpha: 0.1 })
-      .stroke({ width: 1.2, color: 0xd97706, alpha: 0.28 });
-    node.addChild(blankTile);
+    // Empty slot during Tigre da Sorte respins shows only the clean sandy reel background
     return node;
   }
 

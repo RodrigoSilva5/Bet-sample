@@ -2793,6 +2793,13 @@ export class FortuneTigerEngine {
     this.coins = [];
   }
 
+  private clearCoinBursts(): void {
+    for (const cb of this.coinBursts) {
+      cb.sprite.destroy();
+    }
+    this.coinBursts = [];
+  }
+
   private handleColumnLanded(colIndex: number): void {
     this.sound.playReelStop(colIndex);
     this.spawnColumnLandingSparks(colIndex);
@@ -2895,6 +2902,7 @@ export class FortuneTigerEngine {
     this.clearStickyVisuals();
     this.clearBezierOrbs();
     this.clearCoins();
+    this.clearCoinBursts();
     this.featureEmblemContainer.visible = false;
     this.winOverlayContainer.visible = false;
     this.updateWinPillDisplay(0);
@@ -3004,7 +3012,8 @@ export class FortuneTigerEngine {
     ) {
       await this.runTigreDaSorteFeature(
         responseData.tigreDaSorte.targetSymbol,
-        responseData.tigreDaSorte.steps
+        responseData.tigreDaSorte.steps,
+        responseData.finalMatrix
       );
       if (this.destroyed) return;
     }
@@ -3184,7 +3193,8 @@ export class FortuneTigerEngine {
 
   private async runTigreDaSorteFeature(
     targetSymbol: Exclude<SymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'>,
-    steps: SpinApiResponse['tigreDaSorte']['steps']
+    steps: SpinApiResponse['tigreDaSorte']['steps'],
+    finalMatrix: Matrix3x3
   ): Promise<void> {
     this.sound.playFeatureTrigger();
     this.tigerRig?.setMode('tease');
@@ -3259,8 +3269,10 @@ export class FortuneTigerEngine {
       await this.wait(this.turboMode ? 180 : 320);
     }
 
+    this.stickySpritesLayer.removeChildren().forEach((c) => c.destroy());
     for (let col = 0; col < 3; col++) {
       this.reelColumns[col].clearLockedRows();
+      this.reelColumns[col].haltImmediate(finalMatrix[col]);
     }
   }
 
