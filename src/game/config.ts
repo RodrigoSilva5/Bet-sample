@@ -5,25 +5,28 @@ export const DESIGN_HEIGHT = 960;
 
 export const SOUND_MUTED_STORAGE_KEY = 'fortune_tiger_sound_muted';
 
+export const SYMBOLS_SPRITESHEET_URL = '/assets/aistudio/1000378063_ccec2117.png' as const;
+
 export const ASSET_URLS = {
-  // 7 official symbol assets attached by user
-  wild: '/assets/aistudio/Tigre_WILD_53d53d27.jpg',
-  ingot: '/assets/aistudio/lingote_de_ouro_63be6463.jpg',
-  ruyi: '/assets/aistudio/1000369611-removebg-preview_0fbf3307_0fbf3307.png',
-  pouch: '/assets/aistudio/saco_de_moedas_f888ad76.jpg',
-  envelope: '/assets/aistudio/hongbao1_38423b07.jpg',
-  firecracker: '/assets/aistudio/Bombinhas_a6ab41d1.jpg',
-  orange: '/assets/aistudio/Tangerina_a838730c.jpg',
+  // 7 official symbol assets extracted from 2x4 spritesheet (1000378063_ccec2117.png)
+  wild: SYMBOLS_SPRITESHEET_URL,
+  ingot: SYMBOLS_SPRITESHEET_URL,
+  ruyi: SYMBOLS_SPRITESHEET_URL,
+  pouch: SYMBOLS_SPRITESHEET_URL,
+  envelope: SYMBOLS_SPRITESHEET_URL,
+  firecracker: SYMBOLS_SPRITESHEET_URL,
+  orange: SYMBOLS_SPRITESHEET_URL,
   // User-attached Mystery Card asset
   mysteryCard: '/assets/aistudio/1796503450286_a7a03750.jpg',
 
   // Scene, sky, mascot, 3D frame & HUD sprites
-  skyBackdrop: '/assets/aistudio/ceu_azul_48ae41ff.jpg',
-  sakuraCorners: '/assets/aistudio/sakura_corners_1796664644266.jpg',
-  templeRoof: '/assets/aistudio/telhado_8eea8688.jpg',
+  skyBackdrop: '/assets/aistudio/1796757136397_2dc7ec05.png',
+  sakuraCorners: '/assets/aistudio/1000377868_2869f6c2.png',
+  sakuraPetals: '/assets/aistudio/1000377869_61ea934a.png',
+  templeRoof: '/assets/aistudio/1000377992_a9d9ba03.png',
   archCornice: '/assets/aistudio/cornijq_6cbd3163.jpg',
   templeArchFrame: '/assets/aistudio/temple_arch_frame_1796664644208.jpg',
-  tigerMascot: '/assets/aistudio/tigre_envelope_760b77b9.jpg',
+  tigerMascot: '/assets/aistudio/1000378025_c4947cbc.png',
   crimsonFooterUi: '/assets/aistudio/crimson_footer_ui_1796664644224.jpg',
   tigerSpinSphere: '/assets/aistudio/tiger_spin_sphere_1796664642472.jpg',
   pagodaStage: '/assets/aistudio/cenario_de_fundo_arquitetura_do_templo_5b4b5119.jpg',
@@ -31,6 +34,11 @@ export const ASSET_URLS = {
   winHalo: '/assets/aistudio/Halo_d3eb3ef2.jpg',
   coinBurst: '/assets/aistudio/explos_o_leve_de_moedas_2d7c7673.jpg',
 } as const;
+
+export const TIGER_IDLE_SHEET_URL = '/assets/aistudio/1000378025_c4947cbc.png' as const;
+export const TIGER_TEASE_WIN_SHEET_URL = '/assets/aistudio/1000378022_e0698d02.png' as const;
+export const ENVELOPE_SPRITESHEET_URL = '/assets/aistudio/1000378024_c862f232.png' as const;
+export const TIGER_SPRITESHEET_URL = TIGER_TEASE_WIN_SHEET_URL;
 
 export interface SymbolDefinition {
   id: Exclude<SymbolId, 'BLANK'>;

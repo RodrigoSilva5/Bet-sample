@@ -17,7 +17,7 @@ export type Matrix3x3 = [
 
 export type SlotEngineState = 'IDLE' | 'SPINNING' | 'EVALUATING' | 'CELEBRATING';
 
-export type TigerAnimationMode = 'idle' | 'spin' | 'win' | 'bonus10x';
+export type TigerAnimationMode = 'idle' | 'spin' | 'tease' | 'win' | 'bonus10x';
 
 export type WinTier =
   | 'NONE'

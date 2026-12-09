@@ -7,6 +7,7 @@ export const LayerZ = {
   REELS: 40,
   REEL_MASK: 45,
   GRID_FRAME: 50,
+  MASCOT_FOREGROUND: 55,
   PAYLINES: 60,
   HUD: 70,
   VFX_PARTICLES: 80,

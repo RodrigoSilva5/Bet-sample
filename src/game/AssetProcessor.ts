@@ -23,6 +23,22 @@ export interface ProcessedAssetResult {
   innerRect?: { x: number; y: number; w: number; h: number };
 }
 
+export interface TigerSpriteSequenceResult {
+  textures: Texture[];
+  width: number;
+  height: number;
+  /** Normalized Y (0..1) where the Tiger's flat torso waist sits cleanly on the gold cornice bar */
+  waistYRatio: number;
+  /** Normalized (0..1) center of the ? red envelope or open raised palm */
+  envelopeNorm: { x: number; y: number };
+}
+
+export interface EnvelopeSpriteSequenceResult {
+  textures: Texture[];
+  width: number;
+  height: number;
+}
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
@@ -417,7 +433,10 @@ export async function processGameAssetTexture(
     }
 
     if (mode === 'skyBackdrop') {
-      // Crop bottom 3% strip so any edge margin from the sky JPG is cleanly removed
+      if (url.toLowerCase().endsWith('.png')) {
+        return { texture: Texture.from(canvas) };
+      }
+      // Crop bottom 3% strip so any edge margin from legacy sky JPG is cleanly removed
       const cropH = Math.max(1, Math.floor(h * 0.97));
       const out = document.createElement('canvas');
       out.width = w;
@@ -430,6 +449,14 @@ export async function processGameAssetTexture(
     }
 
     if (mode === 'sakuraBranches') {
+      // Preserve native RGBA alpha directly when corner pixels are already transparent
+      const cornerAlpha = Math.min(
+        data[(Math.floor(h * 0.5) * w + Math.floor(w * 0.5)) * 4 + 3],
+        data[((h - 1) * w + Math.floor(w * 0.5)) * 4 + 3]
+      );
+      if (cornerAlpha < 20) {
+        return { texture: Texture.from(canvas) };
+      }
       const seeds = getBorderSeeds(w, h);
       seeds.push([Math.floor(w * 0.5), Math.floor(h * 0.5)]);
       floodFillBackground(
@@ -450,29 +477,53 @@ export async function processGameAssetTexture(
     }
 
     if (mode === 'templeRoof') {
-      const seeds = getBorderSeeds(w, h);
-      const cx = Math.floor(w * 0.5);
-      for (let dy = -20; dy <= 20; dy += 10) {
-        for (let dx = -30; dx <= 30; dx += 10) {
-          seeds.push([cx + dx, Math.floor(h * 0.82) + dy]);
-        }
+      // Preserve native RGBA transparency & full dragon-plaque pillars on transparent PNG roofs
+      const hasNativeAlpha =
+        data[3] < 20 &&
+        data[(w - 1) * 4 + 3] < 20 &&
+        data[(Math.floor(h * 0.85) * w + Math.floor(w * 0.5)) * 4 + 3] < 20;
+      if (hasNativeAlpha) {
+        const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 16, 2);
+        return { texture: Texture.from(cropped.canvas) };
+      }
+
+      // Legacy JPEG fallback: slice vertical lower pillars and flood-fill white background
+      const cropX = Math.floor(w * 0.04);
+      const cropW = Math.max(1, Math.floor(w * 0.92));
+      const sliceH = Math.max(1, Math.floor(h * 0.61));
+      const slicedCanvas = document.createElement('canvas');
+      slicedCanvas.width = cropW;
+      slicedCanvas.height = sliceH;
+      const slicedCtx = slicedCanvas.getContext('2d', { willReadFrequently: true });
+      if (!slicedCtx) {
+        return { texture: Texture.from(canvas) };
+      }
+      slicedCtx.drawImage(canvas, cropX, 0, cropW, sliceH, 0, 0, cropW, sliceH);
+      const slicedImg = slicedCtx.getImageData(0, 0, cropW, sliceH);
+      const sData = slicedImg.data;
+
+      const seeds = getBorderSeeds(cropW, sliceH);
+      const cx = Math.floor(cropW * 0.5);
+      for (let dx = -80; dx <= 80; dx += 16) {
+        seeds.push([cx + dx, sliceH - 2]);
+        seeds.push([cx + dx, Math.max(1, sliceH - 18)]);
       }
       floodFillBackground(
-        data,
-        w,
-        h,
+        sData,
+        cropW,
+        sliceH,
         (r, g, b) => {
           const minC = Math.min(r, g, b);
           const chroma = Math.max(r, g, b) - minC;
-          return minC >= 232 && chroma <= 18;
+          return minC >= 230 && chroma <= 20;
         },
         seeds,
         204,
         28
       );
-      removeSmallOpaqueIslands(data, w, h, 80);
-      ctx.putImageData(imageData, 0, 0);
-      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 20, 2);
+      removeSmallOpaqueIslands(sData, cropW, sliceH, 80);
+      slicedCtx.putImageData(slicedImg, 0, 0);
+      const cropped = cropCanvasToOpaqueBounds(slicedCanvas, sData, cropW, sliceH, 20, 2);
       return { texture: Texture.from(cropped.canvas) };
     }
 
@@ -817,4 +868,709 @@ export async function processGameAssetTexture(
   } catch {
     return { texture: await Assets.load<Texture>(url) };
   }
+}
+
+/**
+ * Loads all sequential Tiger frames and crops them using a SINGLE shared union
+ * bounding box so waist, torso, and front paw stay pixel-locked across frames
+ * with zero vertical/horizontal jitter.
+ */
+export async function processTigerSpriteSequence(
+  urls: readonly string[]
+): Promise<TigerSpriteSequenceResult> {
+  const loadedFrames = await Promise.all(urls.map((url) => loadImageData(url)));
+  if (loadedFrames.length === 0) {
+    throw new Error('processTigerSpriteSequence requires at least one frame URL.');
+  }
+
+  const refW = loadedFrames[0].imageData.width;
+  const refH = loadedFrames[0].imageData.height;
+
+  let uMinX = refW;
+  let uMinY = refH;
+  let uMaxX = -1;
+  let uMaxY = -1;
+
+  for (const frame of loadedFrames) {
+    const { data, width: w, height: h } = frame.imageData;
+    const seeds = getBorderSeeds(w, h);
+    floodFillBackground(
+      data,
+      w,
+      h,
+      (r, g, b) => {
+        const minC = Math.min(r, g, b);
+        const chroma = Math.max(r, g, b) - minC;
+        return minC >= 238 && chroma <= 14;
+      },
+      seeds,
+      214,
+      24
+    );
+    removeSmallOpaqueIslands(data, w, h, 240, 24);
+    frame.ctx.putImageData(frame.imageData, 0, 0);
+
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        if (data[(rowOff + x) * 4 + 3] > 28) {
+          if (x < uMinX) uMinX = x;
+          if (x > uMaxX) uMaxX = x;
+          if (y < uMinY) uMinY = y;
+          if (y > uMaxY) uMaxY = y;
+        }
+      }
+    }
+  }
+
+  if (uMaxX < uMinX || uMaxY < uMinY) {
+    uMinX = 0;
+    uMinY = 0;
+    uMaxX = refW - 1;
+    uMaxY = refH - 1;
+  } else {
+    uMinX = Math.max(0, uMinX - 2);
+    uMinY = Math.max(0, uMinY - 2);
+    uMaxX = Math.min(refW - 1, uMaxX + 2);
+    uMaxY = Math.min(refH - 1, uMaxY + 2);
+  }
+
+  const cw = Math.max(1, uMaxX - uMinX + 1);
+  const ch = Math.max(1, uMaxY - uMinY + 1);
+
+  // Detect horizontal waist cut line on Frame 0 where paw-only overhang meets full torso cut
+  const baseData = loadedFrames[0].imageData.data;
+  let waistRow = Math.round(uMinY + ch * 0.86);
+  for (let y = uMaxY; y >= uMinY + Math.floor(ch * 0.45); y--) {
+    let rowMinX = refW;
+    let rowMaxX = -1;
+    const rowOff = y * refW;
+    for (let x = uMinX; x <= uMaxX; x++) {
+      if (baseData[(rowOff + x) * 4 + 3] > 48) {
+        if (x < rowMinX) rowMinX = x;
+        if (x > rowMaxX) rowMaxX = x;
+      }
+    }
+    const span = rowMaxX >= rowMinX ? rowMaxX - rowMinX + 1 : 0;
+    if (span >= cw * 0.48) {
+      waistRow = y;
+      break;
+    }
+  }
+
+  const textures = loadedFrames.map((frame) => {
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    const outCtx = out.getContext('2d');
+    if (outCtx) {
+      outCtx.drawImage(frame.canvas, uMinX, uMinY, cw, ch, 0, 0, cw, ch);
+    }
+    return Texture.from(out);
+  });
+
+  // Fixed center of the ? red envelope inside the 864x1157 Tiger coordinate space
+  const envOriginX = refW * 0.148;
+  const envOriginY = refH * 0.244;
+
+  return {
+    textures,
+    width: cw,
+    height: ch,
+    waistYRatio: clamp01((waistRow - uMinY) / ch),
+    envelopeNorm: {
+      x: clamp01((envOriginX - uMinX) / cw),
+      y: clamp01((envOriginY - uMinY) / ch),
+    },
+  };
+}
+
+/**
+ * Internal helper: extracts 6 row-major cells from a 2x3 transparent Tiger sheet
+ * with gap detection and per-cell waist/palm metrics.
+ */
+async function extractCellsFrom2x3Sheet(url: string): Promise<{
+  canvas: HTMLCanvasElement;
+  cells: Array<{
+    minX: number;
+    minY: number;
+    cw: number;
+    ch: number;
+    waistRow: number;
+    pawLocalX: number;
+    pawLocalY: number;
+  }>;
+}> {
+  const { canvas, ctx, imageData } = await loadImageData(url);
+  const { data, width: w, height: h } = imageData;
+
+  const hasNativeAlpha = data[3] < 20 && data[(w - 1) * 4 + 3] < 20;
+  if (!hasNativeAlpha) {
+    const seeds = getBorderSeeds(w, h);
+    floodFillBackground(
+      data,
+      w,
+      h,
+      (r, g, b) => {
+        const minC = Math.min(r, g, b);
+        const chroma = Math.max(r, g, b) - minC;
+        return minC >= 238 && chroma <= 14;
+      },
+      seeds,
+      214,
+      24
+    );
+    removeSmallOpaqueIslands(data, w, h, 200, 24);
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  interface SlicedCellMeta {
+    minX: number;
+    minY: number;
+    cw: number;
+    ch: number;
+    waistRow: number;
+    pawLocalX: number;
+    pawLocalY: number;
+  }
+
+  const colBounds = [0, Math.floor(w / 3), Math.floor((2 * w) / 3), w];
+  const cellsByRow: [SlicedCellMeta[], SlicedCellMeta[]] = [[], []];
+
+  for (let col = 0; col < 3; col++) {
+    const x0 = colBounds[col];
+    const x1 = colBounds[col + 1];
+
+    const scanTop = Math.floor(h * 0.42);
+    const scanBot = Math.floor(h * 0.64);
+    let bestRunStart = -1;
+    let bestRunLen = 0;
+    let curRunStart = -1;
+    let curRunLen = 0;
+
+    for (let y = scanTop; y <= scanBot; y++) {
+      let anyOpaque = false;
+      const rowOff = y * w;
+      for (let x = x0; x < x1; x++) {
+        if (data[(rowOff + x) * 4 + 3] > 20) {
+          anyOpaque = true;
+          break;
+        }
+      }
+      if (!anyOpaque) {
+        if (curRunStart === -1) curRunStart = y;
+        curRunLen++;
+        if (curRunLen > bestRunLen) {
+          bestRunLen = curRunLen;
+          bestRunStart = curRunStart;
+        }
+      } else {
+        curRunStart = -1;
+        curRunLen = 0;
+      }
+    }
+
+    const splitY =
+      bestRunLen >= 4 ? Math.round(bestRunStart + bestRunLen * 0.5) : Math.floor(h * 0.534);
+
+    const rowRanges: Array<[number, number, number]> = [
+      [0, 0, splitY],
+      [1, splitY, h],
+    ];
+
+    for (const [rIdx, yStart, yEnd] of rowRanges) {
+      let minX = x1;
+      let minY = yEnd;
+      let maxX = x0 - 1;
+      let maxY = yStart - 1;
+
+      for (let y = yStart; y < yEnd; y++) {
+        const rowOff = y * w;
+        for (let x = x0; x < x1; x++) {
+          if (data[(rowOff + x) * 4 + 3] > 24) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX < minX || maxY < minY) {
+        minX = x0;
+        minY = yStart;
+        maxX = x1 - 1;
+        maxY = yEnd - 1;
+      }
+
+      const cw = Math.max(1, maxX - minX + 1);
+      const ch = Math.max(1, maxY - minY + 1);
+
+      let waistRow = maxY;
+      for (let y = maxY; y >= minY + Math.floor(ch * 0.5); y--) {
+        let lx = x1;
+        let rx = x0 - 1;
+        const rowOff = y * w;
+        for (let x = minX; x <= maxX; x++) {
+          if (data[(rowOff + x) * 4 + 3] > 48) {
+            if (x < lx) lx = x;
+            if (x > rx) rx = x;
+          }
+        }
+        if (rx >= lx && rx - lx + 1 >= cw * 0.48) {
+          waistRow = y;
+          break;
+        }
+      }
+
+      let pawSumX = 0;
+      let pawSumY = 0;
+      let pawCnt = 0;
+      const pawY0 = minY + Math.floor(ch * 0.25);
+      const pawY1 = minY + Math.floor(ch * 0.65);
+      const pawX1 = minX + Math.floor(cw * 0.24);
+      for (let y = pawY0; y <= pawY1; y++) {
+        const rowOff = y * w;
+        for (let x = minX; x <= pawX1; x++) {
+          if (data[(rowOff + x) * 4 + 3] > 48) {
+            pawSumX += x - minX;
+            pawSumY += y - minY;
+            pawCnt++;
+          }
+        }
+      }
+
+      cellsByRow[rIdx].push({
+        minX,
+        minY,
+        cw,
+        ch,
+        waistRow,
+        pawLocalX: pawCnt > 0 ? pawSumX / pawCnt : cw * 0.14,
+        pawLocalY: pawCnt > 0 ? pawSumY / pawCnt : ch * 0.44,
+      });
+    }
+  }
+
+  return {
+    canvas,
+    cells: [...cellsByRow[0], ...cellsByRow[1]],
+  };
+}
+
+/**
+ * Combines two 2x3 Tiger sheets (6 Idle/Blink frames + 6 Tease/Win frames) into ONE
+ * waist-locked 12-frame sequence with a shared canvas dimension so Idle, Blink, Tease,
+ * and Win transitions have zero pixel jitter.
+ */
+export async function processCombinedTigerSheets2x3(
+  idleBlinkUrl: string,
+  teaseWinUrl: string
+): Promise<TigerSpriteSequenceResult> {
+  const [idleSheet, teaseWinSheet] = await Promise.all([
+    extractCellsFrom2x3Sheet(idleBlinkUrl),
+    extractCellsFrom2x3Sheet(teaseWinUrl),
+  ]);
+
+  const allEntries = [
+    ...idleSheet.cells.map((cell) => ({ canvas: idleSheet.canvas, cell })),
+    ...teaseWinSheet.cells.map((cell) => ({ canvas: teaseWinSheet.canvas, cell })),
+  ];
+
+  const pad = 2;
+  let maxW = 1;
+  let maxAboveWaist = 1;
+  let maxBelowWaist = 1;
+
+  for (const { cell } of allEntries) {
+    maxW = Math.max(maxW, cell.cw + pad * 2);
+    maxAboveWaist = Math.max(maxAboveWaist, cell.waistRow - cell.minY + pad);
+    maxBelowWaist = Math.max(maxBelowWaist, cell.minY + cell.ch - cell.waistRow + pad);
+  }
+
+  const sharedW = maxW;
+  const sharedWaistY = maxAboveWaist;
+  const sharedH = maxAboveWaist + maxBelowWaist;
+
+  let avgPawX = 0;
+  let avgPawY = 0;
+
+  const textures = allEntries.map(({ canvas, cell }) => {
+    const out = document.createElement('canvas');
+    out.width = sharedW;
+    out.height = sharedH;
+    const outCtx = out.getContext('2d');
+    const destX = Math.round((sharedW - cell.cw) * 0.5);
+    const destY = sharedWaistY - (cell.waistRow - cell.minY);
+    avgPawX += destX + cell.pawLocalX;
+    avgPawY += destY + cell.pawLocalY;
+    if (outCtx) {
+      outCtx.drawImage(canvas, cell.minX, cell.minY, cell.cw, cell.ch, destX, destY, cell.cw, cell.ch);
+    }
+    return Texture.from(out);
+  });
+
+  avgPawX /= Math.max(1, allEntries.length);
+  avgPawY /= Math.max(1, allEntries.length);
+
+  return {
+    textures,
+    width: sharedW,
+    height: sharedH,
+    waistYRatio: clamp01(sharedWaistY / sharedH),
+    envelopeNorm: {
+      x: clamp01(avgPawX / sharedW),
+      y: clamp01(avgPawY / sharedH),
+    },
+  };
+}
+
+/**
+ * Slices a 2x3 transparent RGBA Tiger spritesheet into 6 waist-locked individual frames.
+ */
+export async function processTigerSpriteSheet2x3(
+  url: string
+): Promise<TigerSpriteSequenceResult> {
+  const sheet = await extractCellsFrom2x3Sheet(url);
+  const pad = 2;
+  let maxW = 1;
+  let maxAboveWaist = 1;
+  let maxBelowWaist = 1;
+
+  for (const cell of sheet.cells) {
+    maxW = Math.max(maxW, cell.cw + pad * 2);
+    maxAboveWaist = Math.max(maxAboveWaist, cell.waistRow - cell.minY + pad);
+    maxBelowWaist = Math.max(maxBelowWaist, cell.minY + cell.ch - cell.waistRow + pad);
+  }
+
+  const sharedW = maxW;
+  const sharedWaistY = maxAboveWaist;
+  const sharedH = maxAboveWaist + maxBelowWaist;
+
+  let avgPawX = 0;
+  let avgPawY = 0;
+
+  const textures = sheet.cells.map((cell) => {
+    const out = document.createElement('canvas');
+    out.width = sharedW;
+    out.height = sharedH;
+    const outCtx = out.getContext('2d');
+    const destX = Math.round((sharedW - cell.cw) * 0.5);
+    const destY = sharedWaistY - (cell.waistRow - cell.minY);
+    avgPawX += destX + cell.pawLocalX;
+    avgPawY += destY + cell.pawLocalY;
+    if (outCtx) {
+      outCtx.drawImage(
+        sheet.canvas,
+        cell.minX,
+        cell.minY,
+        cell.cw,
+        cell.ch,
+        destX,
+        destY,
+        cell.cw,
+        cell.ch
+      );
+    }
+    return Texture.from(out);
+  });
+
+  avgPawX /= Math.max(1, sheet.cells.length);
+  avgPawY /= Math.max(1, sheet.cells.length);
+
+  return {
+    textures,
+    width: sharedW,
+    height: sharedH,
+    waistYRatio: clamp01(sharedWaistY / sharedH),
+    envelopeNorm: {
+      x: clamp01(avgPawX / sharedW),
+      y: clamp01(avgPawY / sharedH),
+    },
+  };
+}
+
+/**
+ * Slices a 3x3 transparent ? Envelope spritesheet (9 frames) centered around each
+ * pose's optical midpoint into a uniform canvas size so 3D rotation has zero wobble.
+ */
+export async function processEnvelopeSpriteSheet3x3(
+  url: string
+): Promise<EnvelopeSpriteSequenceResult> {
+  const { canvas, ctx, imageData } = await loadImageData(url);
+  const { data, width: w, height: h } = imageData;
+
+  const hasNativeAlpha = data[3] < 20 && data[(w - 1) * 4 + 3] < 20;
+  if (!hasNativeAlpha) {
+    const seeds = getBorderSeeds(w, h);
+    floodFillBackground(
+      data,
+      w,
+      h,
+      (r, g, b) => {
+        const minC = Math.min(r, g, b);
+        const chroma = Math.max(r, g, b) - minC;
+        return minC >= 238 && chroma <= 14;
+      },
+      seeds,
+      214,
+      24
+    );
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  interface EnvCell {
+    minX: number;
+    minY: number;
+    cw: number;
+    ch: number;
+  }
+
+  const cells: EnvCell[] = [];
+  let maxW = 1;
+  let maxH = 1;
+
+  for (let row = 0; row < 3; row++) {
+    const y0 = Math.floor((row * h) / 3);
+    const y1 = Math.floor(((row + 1) * h) / 3);
+    for (let col = 0; col < 3; col++) {
+      const x0 = Math.floor((col * w) / 3);
+      const x1 = Math.floor(((col + 1) * w) / 3);
+
+      let minX = x1;
+      let minY = y1;
+      let maxX = x0 - 1;
+      let maxY = y0 - 1;
+
+      for (let y = y0; y < y1; y++) {
+        const rowOff = y * w;
+        for (let x = x0; x < x1; x++) {
+          if (data[(rowOff + x) * 4 + 3] > 20) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX < minX || maxY < minY) {
+        minX = x0;
+        minY = y0;
+        maxX = x1 - 1;
+        maxY = y1 - 1;
+      }
+
+      const cw = Math.max(1, maxX - minX + 1);
+      const ch = Math.max(1, maxY - minY + 1);
+      maxW = Math.max(maxW, cw);
+      maxH = Math.max(maxH, ch);
+      cells.push({ minX, minY, cw, ch });
+    }
+  }
+
+  const sharedW = maxW + 8;
+  const sharedH = maxH + 8;
+
+  const textures = cells.map((cell) => {
+    const out = document.createElement('canvas');
+    out.width = sharedW;
+    out.height = sharedH;
+    const outCtx = out.getContext('2d');
+    const destX = Math.round((sharedW - cell.cw) * 0.5);
+    const destY = Math.round((sharedH - cell.ch) * 0.5);
+    if (outCtx) {
+      outCtx.drawImage(canvas, cell.minX, cell.minY, cell.cw, cell.ch, destX, destY, cell.cw, cell.ch);
+    }
+    return Texture.from(out);
+  });
+
+  return {
+    textures,
+    width: sharedW,
+    height: sharedH,
+  };
+}
+
+/**
+ * Extracts individual painted sprite textures from a transparent RGBA sheet
+ * (used for the sakura petal atlas so each falling petal is an authentic asset).
+ */
+export async function extractSpriteAtlasComponents(
+  url: string,
+  minComponentPixels = 160
+): Promise<Texture[]> {
+  try {
+    const { canvas, imageData } = await loadImageData(url);
+    const { data, width: w, height: h } = imageData;
+    const total = w * h;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    const results: Texture[] = [];
+
+    for (let start = 0; start < total; start++) {
+      if (visited[start] || data[start * 4 + 3] <= 24) continue;
+      let head = 0;
+      let tail = 0;
+      visited[start] = 1;
+      queue[tail++] = start;
+
+      let minX = w;
+      let minY = h;
+      let maxX = -1;
+      let maxY = -1;
+
+      while (head < tail) {
+        const idx = queue[head++];
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nIdx = ny * w + nx;
+            if (!visited[nIdx] && data[nIdx * 4 + 3] > 24) {
+              visited[nIdx] = 1;
+              queue[tail++] = nIdx;
+            }
+          }
+        }
+      }
+
+      if (tail < minComponentPixels || maxX < minX || maxY < minY) continue;
+
+      const pad = 2;
+      const sx = Math.max(0, minX - pad);
+      const sy = Math.max(0, minY - pad);
+      const ex = Math.min(w - 1, maxX + pad);
+      const ey = Math.min(h - 1, maxY + pad);
+      const cw = ex - sx + 1;
+      const ch = ey - sy + 1;
+
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      const outCtx = out.getContext('2d');
+      if (outCtx) {
+        outCtx.drawImage(canvas, sx, sy, cw, ch, 0, 0, cw, ch);
+        results.push(Texture.from(out));
+      }
+    }
+
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export type SymbolSheetAssetKey =
+  | 'orange'
+  | 'firecracker'
+  | 'pouch'
+  | 'envelope'
+  | 'ruyi'
+  | 'ingot'
+  | 'wild';
+
+const SYMBOL_SHEET_2X4_KEYS: readonly SymbolSheetAssetKey[] = [
+  'orange',
+  'firecracker',
+  'pouch',
+  'envelope',
+  'ruyi',
+  'ingot',
+  'wild',
+];
+
+/**
+ * Slices a 2x4 transparent symbol spritesheet (indices 0..6, ignoring blank index 7)
+ * and crops each symbol tightly to its opaque bounding box.
+ */
+export async function processSymbolSpriteSheet2x4(
+  url: string
+): Promise<Record<SymbolSheetAssetKey, Texture>> {
+  const { canvas, ctx, imageData } = await loadImageData(url);
+  const { data, width: w, height: h } = imageData;
+
+  const hasNativeAlpha = data[3] < 20 && data[(w - 1) * 4 + 3] < 20;
+  if (!hasNativeAlpha) {
+    const seeds = getBorderSeeds(w, h);
+    floodFillBackground(
+      data,
+      w,
+      h,
+      (r, g, b) => {
+        const minC = Math.min(r, g, b);
+        const chroma = Math.max(r, g, b) - minC;
+        return minC >= 242 && chroma <= 14;
+      },
+      seeds,
+      214,
+      24
+    );
+    removeSmallOpaqueIslands(data, w, h, 48);
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  const textures = {} as Record<SymbolSheetAssetKey, Texture>;
+
+  for (let idx = 0; idx < SYMBOL_SHEET_2X4_KEYS.length; idx++) {
+    const row = Math.floor(idx / 4);
+    const col = idx % 4;
+    const x0 = Math.floor((col * w) / 4);
+    const x1 = Math.floor(((col + 1) * w) / 4);
+    const y0 = Math.floor((row * h) / 2);
+    const y1 = Math.floor(((row + 1) * h) / 2);
+
+    let minX = x1;
+    let minY = y1;
+    let maxX = x0 - 1;
+    let maxY = y0 - 1;
+
+    for (let y = y0; y < y1; y++) {
+      const rowOff = y * w;
+      for (let x = x0; x < x1; x++) {
+        if (data[(rowOff + x) * 4 + 3] > 18) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) {
+      minX = x0;
+      minY = y0;
+      maxX = x1 - 1;
+      maxY = y1 - 1;
+    } else {
+      const pad = 2;
+      minX = Math.max(x0, minX - pad);
+      minY = Math.max(y0, minY - pad);
+      maxX = Math.min(x1 - 1, maxX + pad);
+      maxY = Math.min(y1 - 1, maxY + pad);
+    }
+
+    const cw = Math.max(1, maxX - minX + 1);
+    const ch = Math.max(1, maxY - minY + 1);
+    const out = document.createElement('canvas');
+    out.width = cw;
+    out.height = ch;
+    const outCtx = out.getContext('2d');
+    if (outCtx) {
+      outCtx.drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
+    }
+    textures[SYMBOL_SHEET_2X4_KEYS[idx]] = Texture.from(out);
+  }
+
+  return textures;
 }
