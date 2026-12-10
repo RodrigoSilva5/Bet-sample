@@ -12,6 +12,12 @@ import {
   handleAuditStatus,
   handleAuditVerify,
 } from './server/auditAuth.ts';
+import {
+  handleTestAccountLogin,
+  handleTestAccountSessionCheck,
+  handleTestAccountSetup,
+  handleTestAccountStatus,
+} from './server/testAccountAuth.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -25,38 +31,54 @@ async function startServer() {
   app.use(express.json({ limit: '256kb' }));
 
   const createPixRoute: express.RequestHandler = async (req, res) => {
-    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol;
-    const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.get('host') || '';
-    const requestOrigin = host ? `${proto}://${host}` : undefined;
-    const result = await handleCreatePix({
-      amountCents: req.body?.amountCents,
-      description: req.body?.description,
-      customer: req.body?.customer,
-      tracking: req.body?.tracking,
-      requestOrigin,
-    });
-    res.status(result.status).json(result.body);
+    try {
+      const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol;
+      const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.get('host') || '';
+      const requestOrigin = host ? `${proto}://${host}` : undefined;
+      const result = await handleCreatePix({
+        amountCents: req.body?.amountCents,
+        description: req.body?.description,
+        customer: req.body?.customer,
+        tracking: req.body?.tracking,
+        requestOrigin,
+      });
+      res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+    } catch {
+      res.set('Cache-Control', 'no-store').status(502).json({
+        success: false,
+        errorCode: 'GATEWAY_UNREACHABLE',
+        error: 'Erro interno ao processar cobrança PIX. Tente novamente em instantes.',
+      });
+    }
   };
 
   const checkStatusRoute: express.RequestHandler = async (req, res) => {
-    const idParam =
-      typeof req.query.id === 'string'
-        ? req.query.id
-        : typeof req.query.hash === 'string'
-          ? req.query.hash
-          : '';
-    const result = await handleCheckStatus({ id: idParam });
-    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+    try {
+      const idParam =
+        typeof req.query.id === 'string'
+          ? req.query.id
+          : typeof req.query.hash === 'string'
+            ? req.query.hash
+            : '';
+      const result = await handleCheckStatus({ id: idParam });
+      res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+    } catch {
+      res.set('Cache-Control', 'no-store').status(200).json({ status: 'pending' });
+    }
   };
 
   const webhookRoute: express.RequestHandler = async (req, res) => {
-    const headerToken =
-      (req.headers['x-webhook-token'] as string | undefined) ||
-      (req.headers['x-webhook-secret'] as string | undefined) ||
-      '';
-    const tokenParam = typeof req.query.token === 'string' ? req.query.token : headerToken;
-    const result = await handleWebhook({ token: tokenParam, payload: req.body });
-    res.status(result.status).json(result.body);
+    try {
+      const headerToken =
+        (req.headers['x-webhook-token'] as string | undefined) ||
+        (req.headers['x-webhook-secret'] as string | undefined) ||
+        '';
+      const tokenParam = typeof req.query.token === 'string' ? req.query.token : headerToken;
+      const result = await handleWebhook({ token: tokenParam, payload: req.body });
+      res.status(result.status).json(result.body);
+    } catch {
+      res.status(500).json({ received: false, error: 'Erro ao processar webhook.' });
+    }
   };
 
   const fortuneTigerSpinRoute: express.RequestHandler = (req, res) => {
@@ -119,6 +141,70 @@ async function startServer() {
   app.get('/api/audit/session', (req, res) => {
     const result = handleAuditSessionCheck(req.headers.authorization);
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  // Server-verified QA / Production Test Account endpoints (credentials stay in server env/scrypt only)
+  app.get('/api/auth/test-account/status', (_req, res) => {
+    const result = handleTestAccountStatus();
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/test-account/setup', (req, res) => {
+    const result = handleTestAccountSetup({
+      login: req.body?.login ?? req.body?.identifier,
+      password: req.body?.password,
+    });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/test-account/login', (req, res) => {
+    const clientIp =
+      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'local';
+    const result = handleTestAccountLogin({
+      identifier: req.body?.identifier ?? req.body?.login,
+      password: req.body?.password,
+      clientIp,
+    });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  app.get('/api/auth/test-account/session', (req, res) => {
+    const result = handleTestAccountSessionCheck(req.headers.authorization);
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  // Never let unmatched /api/* or /webhooks/* requests fall through to SPA index.html (HTTP 200)
+  app.all('/api/*', (req, res) => {
+    res.set('Cache-Control', 'no-store').status(405).json({
+      success: false,
+      errorCode: 'PROXY_HTTP_ERROR',
+      error: `Rota ou método de API inválido (${req.method} ${req.path}).`,
+    });
+  });
+
+  app.all('/webhooks/*', (req, res) => {
+    res.set('Cache-Control', 'no-store').status(405).json({
+      received: false,
+      error: `Método inválido para webhook (${req.method} ${req.path}).`,
+    });
+  });
+
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) {
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? (err as { status: number }).status
+          : 400;
+      res.set('Cache-Control', 'no-store').status(status).json({
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error: 'Requisição JSON inválida enviada ao servidor.',
+      });
+      return;
+    }
+    next(err);
   });
 
   app.use(

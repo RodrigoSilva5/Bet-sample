@@ -374,12 +374,42 @@ export function loginAccount(params: {
   if (!match) {
     return { ok: false, error: 'Conta não encontrada. Verifique seus dados ou crie uma conta.' };
   }
+  if (match.passwordHash === '__server_verified__') {
+    return { ok: false, error: 'Validação no servidor obrigatória para esta conta.' };
+  }
   if (match.passwordHash !== encodePassword(params.password)) {
     return { ok: false, error: 'Senha incorreta. Tente novamente.' };
   }
 
   setCurrentSession(match.id);
   return { ok: true, account: match };
+}
+
+export function upsertServerTestAccount(serverAccount: UserAccount): UserAccount {
+  const accounts = readAccounts();
+  const existing = accounts.find((acc) => acc.id === serverAccount.id);
+  const resolvedAccount: UserAccount = existing
+    ? {
+        ...serverAccount,
+        playerState: {
+          ...serverAccount.playerState,
+          ...existing.playerState,
+          realBalanceCents: Math.max(
+            existing.playerState.realBalanceCents,
+            serverAccount.playerState.realBalanceCents
+          ),
+          bonusBalanceCents: existing.playerState.bonusBalanceCents,
+          warmupStreak: normalizeStreakForToday(existing.playerState.warmupStreak),
+        },
+        transactions: existing.transactions.length > 0 ? existing.transactions : serverAccount.transactions,
+      }
+    : serverAccount;
+
+  const filtered = accounts.filter((acc) => acc.id !== serverAccount.id);
+  writeAccounts([resolvedAccount, ...filtered]);
+  setCurrentSession(resolvedAccount.id);
+  clearGuestTrialState();
+  return resolvedAccount;
 }
 
 export function logoutAccount(): void {
@@ -407,6 +437,12 @@ export function updateAccountPassword(
   const accounts = readAccounts();
   const idx = accounts.findIndex((a) => a.id === userId);
   if (idx === -1) return { ok: false, error: 'Conta não encontrada.' };
+  if (accounts[idx].passwordHash === '__server_verified__') {
+    return {
+      ok: false,
+      error: 'A senha da conta de teste é gerenciada apenas no servidor.',
+    };
+  }
   if (accounts[idx].passwordHash !== encodePassword(currentPassword)) {
     return { ok: false, error: 'Senha atual incorreta.' };
   }

@@ -185,6 +185,26 @@ function collectTrackingFromUrl(): Record<string, string> | undefined {
   return Object.keys(tracking).length > 0 ? tracking : undefined;
 }
 
+function isHtmlPayload(contentType: string | null, rawText: string): boolean {
+  const ct = (contentType || '').toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/xhtml')) return true;
+  const trimmed = rawText.trimStart().toLowerCase();
+  return trimmed.startsWith('<!doctype') || trimmed.startsWith('<html');
+}
+
+function parseJsonObjectResponse(rawText: string): { parsedJson: boolean; data: Record<string, unknown> } {
+  if (!rawText) return { parsedJson: false, data: {} };
+  try {
+    const parsed = JSON.parse(rawText);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { parsedJson: true, data: parsed as Record<string, unknown> };
+    }
+  } catch {
+    // Non-JSON payload
+  }
+  return { parsedJson: false, data: {} };
+}
+
 /**
  * One-click PIX generation via backend proxy (/api/pix/create -> Pantera Pay).
  */
@@ -194,28 +214,43 @@ export async function createPixDeposit(
 ): Promise<PixDepositResult> {
   try {
     const tracking = collectTrackingFromUrl();
-    const res = await fetch('/api/pix/create', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ amountCents, customer, ...(tracking ? { tracking } : {}) }),
-    });
+    const requestBody = JSON.stringify({ amountCents, customer, ...(tracking ? { tracking } : {}) });
+    const postToEndpoint = async (endpoint: string) => {
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(30000)
+          : undefined;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: requestBody,
+        ...(signal ? { signal } : {}),
+      });
+      const rawText = await response.text();
+      const { parsedJson, data } = parseJsonObjectResponse(rawText);
+      const htmlResponse = isHtmlPayload(response.headers?.get('content-type') ?? null, rawText);
+      return { response, parsedJson, data, htmlResponse };
+    };
 
-    const rawText = await res.text();
-    let data: Record<string, unknown> = {};
-    let parsedJson = false;
-    if (rawText) {
+    let attempt = await postToEndpoint('/api/pix/create');
+    if (
+      !attempt.parsedJson &&
+      (attempt.response.status === 200 || attempt.response.status === 404 || attempt.htmlResponse)
+    ) {
       try {
-        const parsed = JSON.parse(rawText);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          data = parsed as Record<string, unknown>;
-          parsedJson = true;
+        const fallbackAttempt = await postToEndpoint('/.netlify/functions/pix-create');
+        if (fallbackAttempt.parsedJson) {
+          attempt = fallbackAttempt;
         }
       } catch {
-        parsedJson = false;
+        // Keep original attempt details if fallback fails
       }
     }
+
+    const { response: res, parsedJson, data, htmlResponse } = attempt;
 
     if (!res.ok || data.success !== true) {
       const serverError = typeof data.error === 'string' && data.error.trim() ? data.error.trim() : '';
@@ -230,7 +265,9 @@ export async function createPixDeposit(
               ? 'Serviço de pagamentos PIX não encontrado no servidor (HTTP 404). Verifique o deploy das funções na Netlify.'
               : res.status === 502 || res.status === 504
                 ? `O servidor de pagamentos demorou para responder (HTTP ${res.status}). Tente novamente em alguns segundos.`
-                : `Resposta inválida do servidor de pagamentos (HTTP ${res.status}). Tente novamente em instantes.`;
+                : htmlResponse || res.status === 200
+                  ? `O servidor retornou HTML em vez da API PIX (HTTP ${res.status}). Recarregue a página ou verifique se o backend/funções da Netlify está ativo.`
+                  : `Resposta inválida do servidor de pagamentos (HTTP ${res.status}). Tente novamente em instantes.`;
 
         return {
           success: false,
@@ -281,11 +318,15 @@ export async function createPixDeposit(
         expiresAt,
       },
     };
-  } catch {
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return {
       success: false,
-      error: 'Não foi possível conectar ao servidor de pagamentos PIX no momento. Tente novamente em instantes.',
-      errorCode: 'NETWORK_ERROR',
+      error: isTimeout
+        ? 'O servidor de pagamentos demorou mais que o esperado para responder. Tente novamente em instantes.'
+        : 'Não foi possível conectar ao servidor de pagamentos PIX no momento. Tente novamente em instantes.',
+      ...(isTimeout ? { statusCode: 504, errorCode: 'GATEWAY_TIMEOUT' } : { errorCode: 'NETWORK_ERROR' }),
     };
   }
 }
@@ -299,16 +340,39 @@ export async function checkPixStatus(id: string): Promise<PixStatusResult> {
   }
 
   try {
-    const res = await fetch(`/api/pix/status?id=${encodeURIComponent(id)}`, {
-      method: 'GET',
-      cache: 'no-store',
-    });
+    const encodedId = encodeURIComponent(id);
+    const fetchStatusEndpoint = async (endpoint: string) => {
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const rawText = await response.text();
+      const { parsedJson, data } = parseJsonObjectResponse(rawText);
+      const htmlResponse = isHtmlPayload(response.headers?.get('content-type') ?? null, rawText);
+      return { response, parsedJson, data, htmlResponse };
+    };
 
-    if (!res.ok) {
+    let attempt = await fetchStatusEndpoint(`/api/pix/status?id=${encodedId}`);
+    if (
+      !attempt.parsedJson &&
+      (attempt.response.status === 200 || attempt.response.status === 404 || attempt.htmlResponse)
+    ) {
+      try {
+        const fallbackAttempt = await fetchStatusEndpoint(`/.netlify/functions/pix-status?id=${encodedId}`);
+        if (fallbackAttempt.parsedJson) {
+          attempt = fallbackAttempt;
+        }
+      } catch {
+        // Keep primary result
+      }
+    }
+
+    if (!attempt.response.ok || !attempt.parsedJson) {
       return { isPaid: false, status: 'pending' };
     }
 
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const data = attempt.data;
     const status = String(data.status || 'pending').toLowerCase();
 
     if (status === 'paid' || status === 'approved') {

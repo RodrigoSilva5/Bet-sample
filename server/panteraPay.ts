@@ -26,6 +26,9 @@ export type PixErrorCode =
 
 const PANTERA_PAY_API_BASE = 'https://panterapay-production.up.railway.app';
 const MAX_STORE_ENTRIES = 2000;
+const CREATE_PIX_TIMEOUT_MS = 13000;
+const CREATE_PIX_RETRY_TIMEOUT_MS = 10000;
+const CHECK_STATUS_TIMEOUT_MS = 8000;
 
 const transactionStore = new Map<string, TransactionRecord>();
 const processedWebhookKeys = new Set<string>();
@@ -264,6 +267,28 @@ function extractValidationDetails(rawData: Record<string, unknown>): string {
   return parts.join('; ');
 }
 
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+  const name = typeof record.name === 'string' ? record.name : '';
+  const code = typeof record.code === 'string' ? record.code : '';
+  const msg = typeof record.message === 'string' ? record.message.toLowerCase() : '';
+  if (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    code === 'UND_ERR_BODY_TIMEOUT' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ESOCKETTIMEDOUT' ||
+    msg.includes('timed out') ||
+    msg.includes('timeout')
+  ) {
+    return true;
+  }
+  return record.cause ? isTimeoutError(record.cause) : false;
+}
+
 export function handlePixHealth(): HandlerResult {
   const config = getEnvConfig();
   return {
@@ -382,7 +407,7 @@ export async function handleCreatePix(input: {
   };
 
   try {
-    const response = await fetch(`${PANTERA_PAY_API_BASE}/transactions`, {
+    const requestInit = (timeoutMs: number): RequestInit => ({
       method: 'POST',
       headers: {
         Authorization: config.apiKey,
@@ -390,8 +415,23 @@ export async function handleCreatePix(input: {
         Accept: 'application/json',
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
+
+    let response: Response;
+    try {
+      response = await fetch(`${PANTERA_PAY_API_BASE}/transactions`, requestInit(CREATE_PIX_TIMEOUT_MS));
+    } catch (firstErr) {
+      // Retry once if the upstream Railway/PSP service stalled or timed out on cold start
+      if (isTimeoutError(firstErr) || firstErr instanceof TypeError) {
+        response = await fetch(
+          `${PANTERA_PAY_API_BASE}/transactions`,
+          requestInit(CREATE_PIX_RETRY_TIMEOUT_MS)
+        );
+      } else {
+        throw firstErr;
+      }
+    }
 
     const rawText = await response.text();
     let rawData: Record<string, unknown> = {};
@@ -527,11 +567,10 @@ export async function handleCreatePix(input: {
       },
     };
   } catch (err) {
-    const isTimeout =
-      err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    const isTimeout = isTimeoutError(err);
     const errorCode: PixErrorCode = isTimeout ? 'GATEWAY_TIMEOUT' : 'GATEWAY_UNREACHABLE';
 
-    console.error(
+    console.warn(
       '[PIX_DIAGNOSTIC]',
       JSON.stringify({
         gateway: 'panterapay',
@@ -603,7 +642,7 @@ export async function handleCheckStatus(input: { id?: string; hash?: string }): 
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(CHECK_STATUS_TIMEOUT_MS),
       }
     );
 

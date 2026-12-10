@@ -22,6 +22,8 @@ import {
   recordSpinTelemetry,
 } from '../src/services/telemetryService.ts';
 import { SpinApiResponse } from '../src/game/types.ts';
+import { BGM_THEME_URL } from '../src/game/config.ts';
+import { SoundEngine } from '../src/game/SoundEngine.ts';
 import {
   calculatePayoutCents,
   formatBRL,
@@ -250,4 +252,48 @@ test('provablyFair payout math, Mines, Dice, 3x3 Slot, and Plinko tables behave 
     assert.ok(ball.slotIndex >= 0 && ball.slotIndex <= rows);
     assert.equal(ball.payoutCents, Math.floor(1000 * ball.multiplier));
   }
+});
+
+test('SoundEngine configures BGM theme track, clamps BGM/SFX volumes, toggles mute, and executes all SFX channels safely', () => {
+  assert.equal(
+    BGM_THEME_URL,
+    '/assets/aistudio/Fortune_Tiger_-_Music_Theme__iKdmse8E1mg__634444b5.mp3'
+  );
+
+  const engine = new SoundEngine(true);
+  assert.equal(engine.isMuted(), false);
+
+  engine.setBgmVolume(1.5, false);
+  assert.equal(engine.getBgmVolume(), 1);
+  engine.setBgmVolume(-0.4, false);
+  assert.equal(engine.getBgmVolume(), 0);
+
+  engine.setSfxVolume(0.75, false);
+  assert.equal(engine.getSfxVolume(), 0.75);
+
+  assert.equal(engine.toggleMute(), true);
+  assert.equal(engine.isMuted(), true);
+  assert.equal(engine.toggleMute(), false);
+  assert.equal(engine.isMuted(), false);
+
+  // Verify every SFX channel can be triggered cleanly without DOM/AudioContext errors
+  engine.playClick();
+  engine.playToggle(true);
+  engine.playSpinStart();
+  engine.startSpinLoop(false);
+  engine.stopSpinLoop();
+  engine.playReelStop(0);
+  engine.playReelStop(1);
+  engine.playReelStop(2);
+  engine.playSuspensePulse(2);
+  engine.playFeatureTrigger();
+  engine.playRespinStart();
+  engine.playStickyLock(3);
+  engine.playWildOrbImpact(1);
+  engine.playMysteryReveal(true);
+  engine.playRollupTick(0.5);
+  engine.playTierUp(1);
+  engine.playWinFanfare('BIG_WIN');
+  engine.playWinFanfare('FULL_SCREEN');
+  engine.destroy();
 });

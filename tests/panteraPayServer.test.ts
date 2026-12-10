@@ -184,10 +184,34 @@ test('handleCreatePix classifies 401/403, 400 validation errors, timeouts, and e
     assert.equal(valErr.body.errorCode, 'GATEWAY_VALIDATION_ERROR');
     assert.match(String(valErr.body.error), /amount: mínimo 50/);
 
+    let timeoutAttempts = 0;
     globalThis.fetch = (async () => {
-      const err = new Error('Timed out');
-      err.name = 'TimeoutError';
-      throw err;
+      timeoutAttempts++;
+      if (timeoutAttempts === 1) {
+        const err = new Error('Timed out');
+        err.name = 'TimeoutError';
+        throw err;
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'tx-retry-ok',
+          status: 'pending',
+          copyPaste: '00020126580014br.gov.bcb.pix6304RETRY',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const recovered = await handleCreatePix({ amountCents: 2000 });
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.body.transactionId, 'tx-retry-ok');
+    assert.equal(timeoutAttempts, 2);
+
+    globalThis.fetch = (async () => {
+      const cause = Object.assign(new Error('Connect Timeout Error'), {
+        code: 'UND_ERR_CONNECT_TIMEOUT',
+      });
+      throw new TypeError('fetch failed', { cause });
     }) as typeof fetch;
 
     const timeoutErr = await handleCreatePix({ amountCents: 10000 });

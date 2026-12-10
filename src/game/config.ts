@@ -4,6 +4,10 @@ export const DESIGN_WIDTH = 540;
 export const DESIGN_HEIGHT = 960;
 
 export const SOUND_MUTED_STORAGE_KEY = 'fortune_tiger_sound_muted';
+export const BGM_VOLUME_STORAGE_KEY = 'fortune_tiger_bgm_volume';
+export const SFX_VOLUME_STORAGE_KEY = 'fortune_tiger_sfx_volume';
+
+export const BGM_THEME_URL = '/assets/aistudio/Fortune_Tiger_-_Music_Theme__iKdmse8E1mg__634444b5.mp3' as const;
 
 export const SYMBOLS_SPRITESHEET_URL = '/assets/game-opt/symbols_2x4.webp' as const;
 
@@ -167,23 +171,23 @@ export const PAYLINE_COLORS = [
 ];
 
 export const REEL_PHYSICS = {
-  anticipationPx: -10,
-  anticipationMs: 75,
-  maxSpeedNormal: 31,
-  maxSpeedSuspense: 37,
-  maxSpeedTurbo: 52,
-  maxStretchY: 1.16,
-  overshootBouncePx: 11,
-  // Modo normal (~2.5s) vs Modo Turbo (~0.6s) conforme Fase 4
-  normalStopTimesMs: [1200, 1850, 2500] as const,
-  turboStopTimesMs: [240, 420, 600] as const,
-  suspenseExtraNormalMs: 650,
+  anticipationPx: -7,
+  anticipationMs: 65,
+  maxSpeedNormal: 35,
+  maxSpeedSuspense: 41,
+  maxSpeedTurbo: 56,
+  maxStretchY: 1.035,
+  overshootBouncePx: 8,
+  // Modo normal (~2.5s total c/ desaceleração) vs Modo Turbo (~0.7s total)
+  normalStopTimesMs: [1050, 1620, 2180] as const,
+  turboStopTimesMs: [190, 330, 470] as const,
+  suspenseExtraNormalMs: 620,
   suspenseExtraTurboMs: 140,
   suspensePulseMs: 145,
-  respinNormalBaseMs: 420,
-  respinNormalColMs: 150,
-  respinTurboBaseMs: 210,
-  respinTurboColMs: 80,
+  respinNormalBaseMs: 360,
+  respinNormalColMs: 130,
+  respinTurboBaseMs: 170,
+  respinTurboColMs: 70,
 };
 
 export function formatBrlCompact(cents: number): string {

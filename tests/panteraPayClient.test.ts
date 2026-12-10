@@ -128,6 +128,48 @@ test('createPixDeposit discriminates proxy HTTP 403, Pantera Pay errors, and val
     const stFailed = await checkPixStatus('9c1e7b2a-3f4d-4a8b-bc12-5e6f7a8b9c0d');
     assert.equal(stFailed.isPaid, false);
     assert.equal(stFailed.isFailed, true);
+
+    // HTTP 200 HTML from /api/pix/create automatically falls back to /.netlify/functions/pix-create
+    const seenEndpoints: string[] = [];
+    globalThis.fetch = (async (url: unknown) => {
+      seenEndpoints.push(String(url));
+      if (String(url) === '/api/pix/create') {
+        return new Response('<!doctype html><html><body>SPA</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          transactionId: 'fallback-fn-tx',
+          status: 'pending',
+          amountCents: 2000,
+          pixCode: '00020126FALLBACK6304ABCD',
+          qrImage: 'data:image/png;base64,iVBORw0KGgoAAA==',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const fallbackOk = await createPixDeposit(2000);
+    assert.deepEqual(seenEndpoints, ['/api/pix/create', '/.netlify/functions/pix-create']);
+    assert.equal(fallbackOk.success, true);
+
+    // If both endpoints return HTTP 200 HTML, report clear HTML proxy diagnostic
+    globalThis.fetch = (async () =>
+      new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })) as typeof fetch;
+
+    const htmlErr = await createPixDeposit(2000);
+    assert.equal(htmlErr.success, false);
+    if (!htmlErr.success) {
+      assert.equal(htmlErr.errorCode, 'PROXY_HTTP_ERROR');
+      assert.equal(htmlErr.statusCode, 200);
+      assert.match(htmlErr.error, /HTML em vez da API PIX \(HTTP 200\)/i);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

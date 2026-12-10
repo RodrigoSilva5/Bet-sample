@@ -145,7 +145,14 @@ export class FortuneTigerEngine {
   private coinBursts: CoinBurstFx[] = [];
   private bezierOrbs: BezierEnergyOrb[] = [];
 
-  // Mascot & Temple Arch Frame
+  // Mascot, Backdrop & Temple Arch Frame
+  private skyClipMask: Graphics | null = null;
+  private skyBaseGfx: Graphics | null = null;
+  private skySprite: Sprite | null = null;
+  private skyClipBottomY = 290;
+  private sakuraSprite: Sprite | null = null;
+  private sakuraPetalClipMask: Graphics | null = null;
+  private petalSpawnTopY = -20;
   private tigerRig: TigerSkeletonRig | null = null;
   private tigerSequence: TigerSpriteSequenceResult | null = null;
   private envelopeSequence: EnvelopeSpriteSequenceResult | null = null;
@@ -184,6 +191,7 @@ export class FortuneTigerEngine {
   private gridWinCalloutValue!: Text;
 
   // HUD controls & readouts
+  private marqueeStrokeText!: Text;
   private marqueeText!: Text;
   private marqueeIdleEnabled = true;
   private marqueeIdleIndex = 0;
@@ -191,10 +199,10 @@ export class FortuneTigerEngine {
   private marqueeScrollMode = false;
   private marqueeRibbonCy = 708;
   private readonly marqueeIdleMessages: ReadonlyArray<{ text: string; color: number }> = [
-    { text: 'Ganhe até 2.500x!', color: 0x5ce6b8 },
-    { text: 'Multiplicador 10x na tela cheia!', color: 0x5ce6b8 },
-    { text: 'Rodadas no Recurso Tigre!', color: 0xffe066 },
-    { text: 'Carta Misteriosa revela símbolos iguais!', color: 0x5ce6b8 },
+    { text: 'Ganhe até 2.500x!', color: 0xffd84d },
+    { text: 'Multiplicador 10x na tela cheia!', color: 0xffd84d },
+    { text: 'Rodadas no Recurso Tigre!', color: 0xffc400 },
+    { text: 'Carta Misteriosa revela símbolos iguais!', color: 0xffd84d },
   ];
   private balanceText!: Text;
   private betText!: Text;
@@ -206,6 +214,10 @@ export class FortuneTigerEngine {
   private sakuraPetalTexture: Texture | null = null;
   private sakuraPetalTextures: Texture[] = [];
   private energyOrbTexture: Texture | null = null;
+  private hudBaseGfx: Graphics | null = null;
+  private footerSprite: Sprite | null = null;
+  private hudControlsContainer = new Container();
+  private topRightMenuBtn: Container | null = null;
   private spinBtnContainer = new Container();
   private spinSwirlSprite: Sprite | null = null;
   private spinArrowsSprite: Sprite | null = null;
@@ -216,10 +228,21 @@ export class FortuneTigerEngine {
   private turboRingGfx = new Graphics();
   private autoBtnContainer!: Container;
   private autoRingGfx = new Graphics();
+  private autoRemainingBadge = new Container();
+  private autoRemainingText!: Text;
   private menuSoundBtnBg = new Graphics();
   private menuSoundBtnLabel!: Text;
   private modalSoundBtnBg = new Graphics();
   private modalSoundBtnLabel!: Text;
+  private bgmSliderTrackBg = new Graphics();
+  private bgmSliderFillGfx = new Graphics();
+  private bgmSliderThumbGfx = new Graphics();
+  private bgmPctText!: Text;
+  private sfxSliderTrackBg = new Graphics();
+  private sfxSliderFillGfx = new Graphics();
+  private sfxSliderThumbGfx = new Graphics();
+  private sfxPctText!: Text;
+  private wildOrbImpactCount = 0;
 
   // Win overlay & rollup state
   private winOverlayContainer = new Container();
@@ -227,6 +250,10 @@ export class FortuneTigerEngine {
   private winTierText!: Text;
   private winAmountText!: Text;
   private winSubHintText!: Text;
+  private rollupRafId: number | null = null;
+  private rollupStartPerfMs = 0;
+  private pendingWinBalanceCents: number | null = null;
+  private winOverlayDismissResolver: (() => void) | null = null;
   private rollup: RollupState = {
     active: false,
     elapsedMs: 0,
@@ -241,10 +268,15 @@ export class FortuneTigerEngine {
     doneResolver: null,
   };
 
-  // Modals: Paytable, Quick Menu (≡), Round History (Troféu)
+  // Modals: Paytable, Quick Menu (≡), Round History (Troféu), Auto Spin
   private paytableModalContainer = new Container();
   private menuModalContainer = new Container();
   private historyModalContainer = new Container();
+  private autoSpinModalContainer = new Container();
+  private autoSpinOptionCards = new Map<number, { bg: Graphics; label: Text; sub: Text }>();
+  private autoSpinStartLabel!: Text;
+  private selectedAutoSpinCount = 30;
+  private autoSpinsRemaining = 0;
   private historyRowsContainer = new Container();
   private historyEmptyText!: Text;
   private spinHistory: SpinHistoryEntry[] = [];
@@ -265,6 +297,7 @@ export class FortuneTigerEngine {
   private paytableOpen = false;
   private menuOpen = false;
   private historyOpen = false;
+  private autoSpinModalOpen = false;
   private elapsedTime = 0;
   private shakeIntensity = 0;
   private baseSceneX = 0;
@@ -498,6 +531,7 @@ export class FortuneTigerEngine {
       this.buildPaytableModalLayer();
       this.buildMenuModalLayer();
       this.buildHistoryModalLayer();
+      this.buildAutoSpinModalLayer();
 
       this.resizeStage();
       this.resizeObserver = new ResizeObserver(() => this.resizeStage());
@@ -535,18 +569,21 @@ export class FortuneTigerEngine {
   }
 
   private refitHudTexts(): void {
-    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 120);
-    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 104);
+    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 132);
+    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 116);
     this.updateWinPillDisplay(this.rollup.active ? this.rollup.currentCents : 0);
     if (this.marqueeText && !this.marqueeScrollMode) {
       this.setFittedText(this.marqueeText, this.marqueeText.text, 412);
+      if (this.marqueeStrokeText) {
+        this.setFittedText(this.marqueeStrokeText, this.marqueeText.text, 412);
+      }
     }
   }
 
   public setBalanceCents(nextBalanceCents: number): void {
     this.balanceCents = Math.max(0, Math.round(nextBalanceCents));
     if (this.balanceText && !this.destroyed) {
-      this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 120);
+      this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 132);
     }
   }
 
@@ -561,7 +598,9 @@ export class FortuneTigerEngine {
     this.autoMode = false;
 
     this.stopSuspenseTimer();
+    this.cancelRollupRaf();
     this.resolveRollupEarly();
+    this.dismissWinOverlay();
     this.clearBezierOrbs();
 
     for (const id of this.timers) {
@@ -645,6 +684,14 @@ export class FortuneTigerEngine {
 
     this.sound.destroy();
     this.layers?.destroy();
+    this.skyClipMask = null;
+    this.skyBaseGfx = null;
+    this.skySprite = null;
+    this.sakuraSprite = null;
+    this.sakuraPetalClipMask = null;
+    this.hudBaseGfx = null;
+    this.footerSprite = null;
+    this.topRightMenuBtn = null;
     this.embers = [];
     this.sakuraPetals = [];
     this.viewportEmbers = [];
@@ -667,6 +714,11 @@ export class FortuneTigerEngine {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.code === 'Escape') {
+      if (this.autoSpinModalOpen) {
+        e.preventDefault();
+        this.toggleAutoSpinModal(false);
+        return;
+      }
       if (this.paytableOpen) {
         e.preventDefault();
         this.togglePaytable(false);
@@ -686,9 +738,25 @@ export class FortuneTigerEngine {
 
     if (e.code === 'Space') {
       e.preventDefault();
+      this.sound.unlockFromGesture();
+      if (this.winOverlayContainer.visible) {
+        if (this.rollup.active) {
+          this.skipRollup();
+        } else {
+          this.sound.playClick();
+          this.dismissWinOverlay();
+        }
+        return;
+      }
       if (this.rollup.active) {
         this.skipRollup();
-      } else if (!this.paytableOpen && !this.menuOpen && !this.historyOpen && !this.isSpinning) {
+      } else if (
+        !this.paytableOpen &&
+        !this.menuOpen &&
+        !this.historyOpen &&
+        !this.autoSpinModalOpen &&
+        !this.isSpinning
+      ) {
         this.handleSpinPress();
       }
     }
@@ -720,12 +788,95 @@ export class FortuneTigerEngine {
     this.app.renderer.resize(w, h);
     this.drawViewportBackdrop(w, h);
 
-    // Preserve exact 9:16 proportions centered inside the host
+    // Preserve exact horizontal 540px framing and adapt vertical edges smoothly to fill 100dvh on tall phones
     const scale = Math.min(w / DESIGN_WIDTH, h / DESIGN_HEIGHT);
     this.sceneContainer.scale.set(scale);
     this.baseSceneX = (w - DESIGN_WIDTH * scale) * 0.5;
     this.baseSceneY = (h - DESIGN_HEIGHT * scale) * 0.5;
     this.sceneContainer.position.set(this.baseSceneX, this.baseSceneY);
+
+    const extraVirtY = Math.max(0, this.baseSceneY / Math.max(0.01, scale));
+    const topVirt = -extraVirtY;
+    const botVirt = DESIGN_HEIGHT + extraVirtY;
+
+    if (this.skyClipMask) {
+      const maskTop = Math.min(-320, topVirt - 24);
+      this.skyClipMask
+        .clear()
+        .rect(0, maskTop, DESIGN_WIDTH, this.skyClipBottomY - maskTop)
+        .fill(0xffffff);
+    }
+
+    if (this.skyBaseGfx) {
+      const baseTop = Math.min(-320, topVirt - 24);
+      const skyGrad = new FillGradient({
+        type: 'linear',
+        start: { x: 0, y: 0 },
+        end: { x: 0, y: 1 },
+        colorStops: [
+          { offset: 0, color: 0x5caaf5 },
+          { offset: 0.68, color: 0x8bc9fa },
+          { offset: 1, color: 0xbbe1fe },
+        ],
+      });
+      this.skyBaseGfx
+        .clear()
+        .rect(0, baseTop, DESIGN_WIDTH, this.skyClipBottomY + 12 - baseTop)
+        .fill(skyGrad);
+    }
+
+    if (this.skySprite) {
+      const skyTop = Math.min(-18, topVirt - 6);
+      const texW = Math.max(1, this.skySprite.texture.width);
+      const texH = Math.max(1, this.skySprite.texture.height);
+      const skyScale = Math.max(
+        DESIGN_WIDTH / texW,
+        (this.skyClipBottomY + 10 - skyTop) / texH
+      );
+      this.skySprite.scale.set(skyScale);
+      this.skySprite.position.set(DESIGN_WIDTH * 0.5, skyTop);
+    }
+
+    if (this.sakuraSprite) {
+      this.sakuraSprite.position.set(
+        DESIGN_WIDTH * 0.5,
+        -Math.min(86, extraVirtY * 0.85)
+      );
+    }
+
+    if (this.sakuraPetalClipMask) {
+      const petalTop = Math.min(-40, topVirt - 12);
+      this.petalSpawnTopY = Math.min(-20, topVirt - 16);
+      const reelTopY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
+      this.sakuraPetalClipMask
+        .clear()
+        .rect(0, petalTop, DESIGN_WIDTH, reelTopY + 2 - petalTop)
+        .fill(0xffffff);
+    }
+
+    if (this.topRightMenuBtn) {
+      this.topRightMenuBtn.position.set(
+        DESIGN_WIDTH - 28,
+        Math.max(-84, topVirt + 32)
+      );
+    }
+
+    if (this.hudBaseGfx) {
+      this.hudBaseGfx
+        .clear()
+        .rect(0, this.footerTopY, DESIGN_WIDTH, botVirt - this.footerTopY + 40)
+        .fill(0x5a0606);
+    }
+
+    if (this.footerSprite) {
+      const targetBottom = DESIGN_HEIGHT + Math.min(84, extraVirtY * 0.9);
+      this.footerSprite.height = Math.max(
+        DESIGN_HEIGHT - this.footerTopY,
+        targetBottom - this.footerTopY
+      );
+    }
+
+    this.hudControlsContainer.position.set(0, Math.min(42, extraVirtY * 0.42));
   }
 
   private buildViewportBackdrop(): void {
@@ -910,8 +1061,10 @@ export class FortuneTigerEngine {
     // 2. Top Header: Sky Blue + Painted Clouds extended upward above y=0 for seamless 20:9 mobile bleed
     const corniceY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
     const skyClipH = Math.max(276, corniceY + 18);
+    this.skyClipBottomY = skyClipH;
     const skyClipMask = new Graphics();
     skyClipMask.rect(0, -320, DESIGN_WIDTH, skyClipH + 320).fill(0xffffff);
+    this.skyClipMask = skyClipMask;
     bgLayer.addChild(skyClipMask);
 
     const skyContainer = new Container();
@@ -930,6 +1083,7 @@ export class FortuneTigerEngine {
     });
     const skyBase = new Graphics();
     skyBase.rect(0, -320, DESIGN_WIDTH, skyClipH + 330).fill(skyGrad);
+    this.skyBaseGfx = skyBase;
     skyContainer.addChild(skyBase);
 
     const skyTex = this.textures.skyBackdrop;
@@ -943,6 +1097,7 @@ export class FortuneTigerEngine {
       skySprite.scale.set(scale);
       skySprite.position.set(DESIGN_WIDTH * 0.5, -18);
       skySprite.alpha = 0.98;
+      this.skySprite = skySprite;
       skyContainer.addChild(skySprite);
     }
 
@@ -992,6 +1147,7 @@ export class FortuneTigerEngine {
       const sScale = (DESIGN_WIDTH + 8) / Math.max(1, sakuraTex.width);
       sakuraSprite.scale.set(sScale);
       sakuraSprite.position.set(DESIGN_WIDTH * 0.5, 0);
+      this.sakuraSprite = sakuraSprite;
       mascotBgLayer.addChild(sakuraSprite);
     }
 
@@ -1019,6 +1175,7 @@ export class FortuneTigerEngine {
         : [this.getSakuraPetalTexture()];
     const petalClip = new Graphics();
     petalClip.rect(0, -40, DESIGN_WIDTH, reelTopY + 42).fill(0xffffff);
+    this.sakuraPetalClipMask = petalClip;
     mascotFgLayer.addChild(petalClip);
 
     const petalLayer = new Container();
@@ -1060,18 +1217,24 @@ export class FortuneTigerEngine {
     const gridLayer = this.layers.getLayer(LayerZ.GRID_FRAME);
     const paylinesLayer = this.layers.getLayer(LayerZ.PAYLINES);
 
-    // Align 3x3 reels precisely to the transparent center window of the 3D templeArchFrame
+    // Align 3x3 reels to exact integer pixel cell centers inside the 3D temple frame window
     const ir = this.templeFrameInnerRect;
-    const startX = this.frameBounds.x + ir.x * this.frameBounds.w;
-    const startY = this.frameBounds.y + ir.y * this.frameBounds.h;
-    this.gridWinW = ir.w * this.frameBounds.w;
-    this.gridWinH = ir.h * this.frameBounds.h;
-    this.gridCenterX = startX + this.gridWinW * 0.5;
-    this.gridCenterY = startY + this.gridWinH * 0.5;
-    this.reelCenterX = this.gridCenterX;
-    this.reelCenterY = this.gridCenterY;
-    this.colWidth = this.gridWinW / 3;
-    this.rowHeight = this.gridWinH / 3;
+    const rawStartX = this.frameBounds.x + ir.x * this.frameBounds.w;
+    const rawW = ir.w * this.frameBounds.w;
+    const rawStartY = this.frameBounds.y + ir.y * this.frameBounds.h;
+    const rawH = ir.h * this.frameBounds.h;
+
+    this.colWidth = Math.round(rawW / 3);
+    this.rowHeight = Math.round(rawH / 3);
+    this.gridWinW = this.colWidth * 3;
+    this.gridWinH = this.rowHeight * 3;
+    const startX = Math.round(rawStartX + (rawW - this.gridWinW) * 0.5);
+    const startY = Math.round(rawStartY + (rawH - this.gridWinH) * 0.5);
+
+    this.gridCenterX = startX + Math.round(this.gridWinW * 0.5);
+    this.gridCenterY = startY + Math.round(this.gridWinH * 0.5);
+    this.reelCenterX = startX + this.gridWinW * 0.5;
+    this.reelCenterY = startY + this.gridWinH * 0.5;
 
     // 1. Official warm sandy-beige reel background (#DEC1A2 -> #D7B694 -> #C79E77)
     const sandyBgGrad = new FillGradient({
@@ -1084,13 +1247,20 @@ export class FortuneTigerEngine {
         { offset: 1, color: 0xc79e77 },
       ],
     });
+    const clipX = Math.max(startX, Math.ceil(rawStartX));
+    const clipY = Math.max(startY, Math.ceil(rawStartY));
+    const clipRight = Math.min(startX + this.gridWinW, Math.floor(rawStartX + rawW));
+    const clipBottom = Math.min(startY + this.gridWinH, Math.floor(rawStartY + rawH));
+    const clipW = Math.max(1, clipRight - clipX);
+    const clipH = Math.max(1, clipBottom - clipY);
+
     const wellBg = new Graphics();
-    wellBg.rect(startX, startY, this.gridWinW, this.gridWinH).fill(sandyBgGrad);
+    wellBg.rect(clipX, clipY, clipW, clipH).fill(sandyBgGrad);
     reelsLayer.addChild(wellBg);
 
-    // 2. Mask placed cleanly in maskLayer so only 3x3 reel window renders (0px leak above cornice)
+    // 2. Strict outer reel clipping mask (in addition to per-column masks) so 0px ever leaks into Tiger or HUD
     const reelMask = new Graphics();
-    reelMask.rect(startX, startY, this.gridWinW, this.gridWinH).fill(0xffffff);
+    reelMask.rect(clipX, clipY, clipW, clipH).fill(0xffffff);
     maskLayer.addChild(reelMask);
 
     const maskedReelsContainer = new Container();
@@ -1181,9 +1351,16 @@ export class FortuneTigerEngine {
     // 5. Compact Gold Trophy history button tucked neatly at bottom-right corner of grid
     this.buildGridTrophyButton(gridLayer, startY + this.gridWinH - 14);
 
-    // Sticky locked cells layer & golden sticky frames
-    gridLayer.addChild(this.stickySpritesLayer);
-    gridLayer.addChild(this.stickyFramesGfx);
+    // Sticky locked cells layer & golden sticky frames clipped strictly inside 3x3 window
+    const stickyClipMask = new Graphics();
+    stickyClipMask.rect(clipX, clipY, clipW, clipH).fill(0xffffff);
+    gridLayer.addChild(stickyClipMask);
+
+    const stickyClipContainer = new Container();
+    stickyClipContainer.mask = stickyClipMask;
+    stickyClipContainer.addChild(this.stickySpritesLayer);
+    stickyClipContainer.addChild(this.stickyFramesGfx);
+    gridLayer.addChild(stickyClipContainer);
 
     // Pulsing amber/gold suspense frame around Column 3
     this.suspenseFrameGfx.visible = false;
@@ -1194,7 +1371,7 @@ export class FortuneTigerEngine {
 
     // Winning payline subtle glow & cell highlights (strictly inside reel box)
     const paylineMask = new Graphics();
-    paylineMask.rect(startX, startY, this.gridWinW, this.gridWinH).fill(0xffffff);
+    paylineMask.rect(clipX, clipY, clipW, clipH).fill(0xffffff);
     paylinesLayer.addChild(paylineMask);
     this.paylinesGfx.mask = paylineMask;
     paylinesLayer.addChild(this.paylinesGfx);
@@ -1387,13 +1564,22 @@ export class FortuneTigerEngine {
     this.gridWinCalloutContainer.visible = false;
     this.gridWinCalloutContainer.position.set(this.reelCenterX, this.reelCenterY);
 
-    // Smooth circular radial glow (NO directional ray lines) behind floating 3D number
+    // Subtle soft radial dark-burgundy contrast aura so text reads cleanly over bright gold symbols
+    const contrastDisc = new Graphics();
+    contrastDisc
+      .ellipse(0, 0, 152, 54)
+      .fill({ color: 0x260306, alpha: 0.44 })
+      .ellipse(0, 0, 114, 38)
+      .fill({ color: 0x260306, alpha: 0.36 });
+    this.gridWinCalloutContainer.addChild(contrastDisc);
+
+    // Smooth circular radial glow behind floating 3D number
     const glow = new Sprite(this.getSmoothRadialGlowTexture());
     glow.anchor.set(0.5);
     glow.blendMode = 'add';
-    const scale = 210 / Math.max(1, glow.texture.width);
+    const scale = 230 / Math.max(1, glow.texture.width);
     glow.scale.set(scale);
-    glow.alpha = 0.55;
+    glow.alpha = 0.52;
     this.gridWinGlowSprite = glow;
     this.gridWinCalloutContainer.addChild(glow);
 
@@ -1402,9 +1588,9 @@ export class FortuneTigerEngine {
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 0xfff9c4 },
-        { offset: 0.42, color: 0xffd54f },
-        { offset: 0.75, color: 0xffb300 },
+        { offset: 0, color: 0xfffde7 },
+        { offset: 0.4, color: 0xffd54f },
+        { offset: 0.78, color: 0xffb300 },
         { offset: 1, color: 0xe65100 },
       ],
     });
@@ -1413,41 +1599,41 @@ export class FortuneTigerEngine {
       text: 'GANHO',
       style: {
         fontFamily: 'Cinzel, serif',
-        fontSize: 20,
+        fontSize: 17,
         fontWeight: '800',
         fill: 0xfff59d,
-        stroke: { color: 0x3e1204, width: 5 },
-        letterSpacing: 2.4,
+        stroke: { color: 0x3b0d03, width: 4.5 },
+        letterSpacing: 3.2,
         dropShadow: {
           color: 0x000000,
           alpha: 0.85,
-          blur: 5,
-          distance: 2.5,
+          blur: 4,
+          distance: 2,
         },
       },
     });
     this.gridWinCalloutLabel.anchor.set(0.5);
-    this.gridWinCalloutLabel.position.set(0, -34);
+    this.gridWinCalloutLabel.position.set(0, -27);
     this.gridWinCalloutContainer.addChild(this.gridWinCalloutLabel);
 
     this.gridWinCalloutValue = new Text({
       text: 'R$ 0,00',
       style: {
-        fontFamily: 'Cinzel, serif',
-        fontSize: 52,
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 44,
         fontWeight: '800',
         fill: goldGrad,
-        stroke: { color: 0x3e1204, width: 8.5 },
+        stroke: { color: 0x3b0d03, width: 7.5 },
         dropShadow: {
           color: 0x000000,
           alpha: 0.9,
-          blur: 8,
-          distance: 4,
+          blur: 7,
+          distance: 3.5,
         },
       },
     });
     this.gridWinCalloutValue.anchor.set(0.5);
-    this.gridWinCalloutValue.position.set(0, 14);
+    this.gridWinCalloutValue.position.set(0, 11);
     this.gridWinCalloutContainer.addChild(this.gridWinCalloutValue);
 
     paylinesLayer.addChild(this.gridWinCalloutContainer);
@@ -1501,6 +1687,7 @@ export class FortuneTigerEngine {
     // 1. Clean ruby-crimson footer deck + cropped bottom flourishes directly below grades_colunas banner
     const hudBase = new Graphics();
     hudBase.rect(0, footerY, DESIGN_WIDTH, DESIGN_HEIGHT - footerY + 320).fill(0x5a0606);
+    this.hudBaseGfx = hudBase;
     hudLayer.addChild(hudBase);
 
     const footerTex = this.textures.crimsonFooterUi;
@@ -1510,34 +1697,61 @@ export class FortuneTigerEngine {
       footerSprite.position.set(0, footerY);
       footerSprite.width = DESIGN_WIDTH;
       footerSprite.height = footerH;
+      this.footerSprite = footerSprite;
       hudLayer.addChild(footerSprite);
     }
 
-    // 2. Centered marquee text inside the integrated red banner bar of grades_colunas
+    // 2. Centered condensed golden display marquee with thick dark contour layer (paint-order: stroke fill)
     const ribbonCy = this.textures.gradesColunasFrame
       ? Math.round(this.frameBounds.y + this.frameBounds.h * this.frameBannerCenterYRatio)
       : footerY + 26;
     this.marqueeRibbonCy = ribbonCy;
     const marqueeMask = new Graphics();
-    marqueeMask.rect(58, ribbonCy - 20, 424, 40).fill(0xffffff);
+    marqueeMask.rect(56, ribbonCy - 21, 428, 42).fill(0xffffff);
     hudLayer.addChild(marqueeMask);
+
+    const marqueeGoldGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: 0xffe875 },
+        { offset: 0.48, color: 0xffd84d },
+        { offset: 1, color: 0xffc400 },
+      ],
+    });
+
+    this.marqueeStrokeText = new Text({
+      text: 'Ganhe até 2.500x!',
+      style: {
+        fontFamily: 'Barlow Condensed, Fredoka, Plus Jakarta Sans, sans-serif',
+        fontSize: 23.5,
+        fontWeight: '800',
+        fill: 0x220203,
+        stroke: { color: 0x220203, width: 7.5, join: 'round' },
+        letterSpacing: 0.5,
+        dropShadow: {
+          color: 0x0b0001,
+          alpha: 0.9,
+          blur: 3.5,
+          distance: 2,
+          angle: Math.PI / 4,
+        },
+      },
+    });
+    this.marqueeStrokeText.anchor.set(0.5);
+    this.marqueeStrokeText.position.set(DESIGN_WIDTH * 0.5, ribbonCy);
+    this.marqueeStrokeText.mask = marqueeMask;
+    hudLayer.addChild(this.marqueeStrokeText);
 
     this.marqueeText = new Text({
       text: 'Ganhe até 2.500x!',
       style: {
-        fontFamily: 'Fredoka, Baloo 2, Plus Jakarta Sans, sans-serif',
-        fontSize: 21,
-        fontWeight: '700',
-        fill: 0x5ce6b8,
-        stroke: { color: 0x1b0204, width: 4 },
-        letterSpacing: 0.3,
-        dropShadow: {
-          color: 0x100102,
-          alpha: 0.88,
-          blur: 3,
-          distance: 1.8,
-          angle: Math.PI / 6,
-        },
+        fontFamily: 'Barlow Condensed, Fredoka, Plus Jakarta Sans, sans-serif',
+        fontSize: 23.5,
+        fontWeight: '800',
+        fill: marqueeGoldGrad,
+        letterSpacing: 0.5,
       },
     });
     this.marqueeText.anchor.set(0.5);
@@ -1545,13 +1759,13 @@ export class FortuneTigerEngine {
     this.marqueeText.mask = marqueeMask;
     hudLayer.addChild(this.marqueeText);
 
-    // 3. Three Separate Dark-Burgundy Rounded Capsules (Balance | PG Shield/GANHO | Bet)
+    // 3. Symmetric Dark-Burgundy Rounded Capsules (14..202 | 212..328 | 338..526)
     const pillY = Math.round(footerY + 18);
-    const pillH = 33;
+    const pillH = 34;
 
-    // Left Pill: Balance (clickable for deposit)
+    // Left Pill: User/Balance in BRL (pt-BR)
     const balPillX = 14;
-    const balPillW = 186;
+    const balPillW = 188;
     const balGroup = new Container();
     balGroup.position.set(balPillX, pillY);
     balGroup.eventMode = 'static';
@@ -1560,8 +1774,8 @@ export class FortuneTigerEngine {
     const balBg = new Graphics();
     balBg
       .roundRect(0, 0, balPillW, pillH, 17)
-      .fill({ color: 0x4b0609, alpha: 0.94 })
-      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+      .fill({ color: 0x4b0609, alpha: 0.95 })
+      .stroke({ width: 1.2, color: 0x7c2d12, alpha: 0.45 });
     balGroup.addChild(balBg);
 
     const balIcon = new Graphics();
@@ -1572,14 +1786,14 @@ export class FortuneTigerEngine {
       text: formatBrlCurrency(this.balanceCents),
       style: {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 14.5,
+        fontSize: 14,
         fontWeight: '800',
-        fill: 0xffe066,
+        fill: 0xffd84d,
       },
     });
     this.balanceText.anchor.set(0.5);
     this.balanceText.position.set(112, pillH * 0.5);
-    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 120);
+    this.setFittedText(this.balanceText, formatBrlCurrency(this.balanceCents), 132);
     balGroup.addChild(this.balanceText);
 
     balGroup.on('pointertap', () => {
@@ -1588,37 +1802,37 @@ export class FortuneTigerEngine {
     });
     hudLayer.addChild(balGroup);
 
-    // Center Pill: PG Shield emblem when idle | "GANHO" + amount when winning
-    const midPillX = 208;
-    const midPillW = 124;
+    // Center Pill: Stylized Hexagonal Crest Medallion when idle | "GANHO" + BRL amount when winning
+    const midPillX = 212;
+    const midPillW = 116;
     const midGroup = new Container();
     midGroup.position.set(midPillX, pillY);
 
     const midBg = new Graphics();
     midBg
       .roundRect(0, 0, midPillW, pillH, 17)
-      .fill({ color: 0x4b0609, alpha: 0.94 })
-      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+      .fill({ color: 0x4b0609, alpha: 0.95 })
+      .stroke({ width: 1.2, color: 0x7c2d12, alpha: 0.45 });
     midGroup.addChild(midBg);
 
     this.winShieldIcon = new Container();
-    const shieldGfx = new Graphics();
-    this.drawVisorIcon(shieldGfx, 'win', midPillW * 0.5, pillH * 0.5);
-    this.winShieldIcon.addChild(shieldGfx);
+    const crestGfx = new Graphics();
+    this.drawVisorIcon(crestGfx, 'win', midPillW * 0.5, pillH * 0.5);
+    this.winShieldIcon.addChild(crestGfx);
 
-    const pgLabel = new Text({
-      text: 'PG',
+    const crestMonogram = new Text({
+      text: '虎',
       style: {
-        fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 9.5,
+        fontFamily: 'Cinzel, serif',
+        fontSize: 11,
         fontWeight: '800',
-        fill: 0xe2b1b1,
-        letterSpacing: 0.4,
+        fill: 0xffd84d,
+        stroke: { color: 0x2b0305, width: 2 },
       },
     });
-    pgLabel.anchor.set(0.5);
-    pgLabel.position.set(midPillW * 0.5, pillH * 0.5 - 0.5);
-    this.winShieldIcon.addChild(pgLabel);
+    crestMonogram.anchor.set(0.5);
+    crestMonogram.position.set(midPillW * 0.5, pillH * 0.5 - 0.2);
+    this.winShieldIcon.addChild(crestMonogram);
     midGroup.addChild(this.winShieldIcon);
 
     this.winLabelText = new Text({
@@ -1627,7 +1841,7 @@ export class FortuneTigerEngine {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
         fontSize: 9,
         fontWeight: '800',
-        fill: 0xffe066,
+        fill: 0xffd84d,
         stroke: { color: 0x3b0404, width: 2.6 },
         letterSpacing: 0.9,
       },
@@ -1641,9 +1855,9 @@ export class FortuneTigerEngine {
       text: formatBrlCurrency(0),
       style: {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 14.5,
+        fontSize: 14,
         fontWeight: '800',
-        fill: 0xffe066,
+        fill: 0xffd84d,
       },
     });
     this.winText.anchor.set(0.5);
@@ -1652,31 +1866,31 @@ export class FortuneTigerEngine {
     midGroup.addChild(this.winText);
     hudLayer.addChild(midGroup);
 
-    // Right Pill: Bet with explicit right inner padding so values never clip against target icon
-    const betPillX = 340;
-    const betPillW = 186;
+    // Right Pill: Symmetric Bet in BRL (pt-BR) + Target Icon
+    const betPillX = 338;
+    const betPillW = 188;
     const betGroup = new Container();
     betGroup.position.set(betPillX, pillY);
 
     const betBg = new Graphics();
     betBg
       .roundRect(0, 0, betPillW, pillH, 17)
-      .fill({ color: 0x4b0609, alpha: 0.94 })
-      .stroke({ width: 1, color: 0x2a0204, alpha: 0.85 });
+      .fill({ color: 0x4b0609, alpha: 0.95 })
+      .stroke({ width: 1.2, color: 0x7c2d12, alpha: 0.45 });
     betGroup.addChild(betBg);
 
     this.betText = new Text({
       text: formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]),
       style: {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 14.5,
+        fontSize: 14,
         fontWeight: '800',
-        fill: 0xffe066,
+        fill: 0xffd84d,
       },
     });
     this.betText.anchor.set(0.5);
-    this.betText.position.set(68, pillH * 0.5);
-    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 104);
+    this.betText.position.set(78, pillH * 0.5);
+    this.setFittedText(this.betText, formatBrlCurrency(BET_LEVELS_CENTS[this.betIndex]), 116);
     betGroup.addChild(this.betText);
 
     const betIcon = new Graphics();
@@ -1684,14 +1898,15 @@ export class FortuneTigerEngine {
     betGroup.addChild(betIcon);
     hudLayer.addChild(betGroup);
 
-    // 4. Symmetric Bottom Action Controls Row: (Turbo) (-) [3D Tiger-Ear Emerald Spin + Arrows] (+) (Auto)
+    // 4. Symmetric Bottom Action Controls Row: (Turbo) (-) [3D Emerald Spin + Gold Arrows] (+) (Auto Spin)
+    hudLayer.addChild(this.hudControlsContainer);
     const controlsY = 852;
 
     this.turboBtnContainer = this.buildSecondaryControlButton(
-      hudLayer,
+      this.hudControlsContainer,
       64,
       controlsY,
-      23,
+      24,
       '',
       this.turboRingGfx,
       (g) => {
@@ -1708,7 +1923,7 @@ export class FortuneTigerEngine {
     );
 
     this.minusBtnContainer = this.buildSecondaryControlButton(
-      hudLayer,
+      this.hudControlsContainer,
       158,
       controlsY,
       27,
@@ -1720,10 +1935,10 @@ export class FortuneTigerEngine {
       () => this.changeBet(-1)
     );
 
-    this.buildCenterSpinButton(hudLayer, 270, controlsY);
+    this.buildCenterSpinButton(this.hudControlsContainer, 270, controlsY);
 
     this.plusBtnContainer = this.buildSecondaryControlButton(
-      hudLayer,
+      this.hudControlsContainer,
       382,
       controlsY,
       27,
@@ -1737,32 +1952,60 @@ export class FortuneTigerEngine {
     );
 
     this.autoBtnContainer = this.buildSecondaryControlButton(
-      hudLayer,
+      this.hudControlsContainer,
       476,
       controlsY,
-      23,
+      24,
       '',
       this.autoRingGfx,
       (g) => {
-        const ar = 9.8;
-        const aStart = -Math.PI * 0.72;
+        // Twin symmetrical circular spin arrows for unmistakable Auto Spin icon
+        const r = 9.5;
         g.beginPath()
-          .moveTo(Math.cos(aStart) * ar, Math.sin(aStart) * ar)
-          .arc(0, 0, ar, aStart, Math.PI * 0.85)
-          .stroke({
-            width: 2.3,
-            color: 0xfef3c7,
-            cap: 'round',
-          });
+          .arc(0, 0, r, -Math.PI * 0.85, -Math.PI * 0.12)
+          .stroke({ width: 2.3, color: 0xfef3c7, cap: 'round' });
         g.beginPath()
-          .moveTo(-2, -4.2)
-          .lineTo(5.4, 0)
-          .lineTo(-2, 4.2)
+          .moveTo(Math.cos(-Math.PI * 0.12) * r + 3.2, Math.sin(-Math.PI * 0.12) * r + 1.5)
+          .lineTo(Math.cos(-Math.PI * 0.12) * r - 3.6, Math.sin(-Math.PI * 0.12) * r + 1.4)
+          .lineTo(Math.cos(-Math.PI * 0.12) * r + 0.6, Math.sin(-Math.PI * 0.12) * r - 4.2)
+          .closePath()
+          .fill(0xfef3c7);
+
+        g.beginPath()
+          .arc(0, 0, r, Math.PI * 0.15, Math.PI * 0.88)
+          .stroke({ width: 2.3, color: 0xfef3c7, cap: 'round' });
+        g.beginPath()
+          .moveTo(Math.cos(Math.PI * 0.88) * r - 3.2, Math.sin(Math.PI * 0.88) * r - 1.5)
+          .lineTo(Math.cos(Math.PI * 0.88) * r + 3.6, Math.sin(Math.PI * 0.88) * r - 1.4)
+          .lineTo(Math.cos(Math.PI * 0.88) * r - 0.6, Math.sin(Math.PI * 0.88) * r + 4.2)
           .closePath()
           .fill(0xfef3c7);
       },
       () => this.toggleAuto()
     );
+
+    // Live remaining auto-spins counter badge anchored cleanly on Auto button
+    this.autoRemainingBadge.visible = false;
+    this.autoRemainingBadge.position.set(16, -18);
+    const badgeBg = new Graphics();
+    badgeBg
+      .roundRect(-16, -9, 32, 18, 9)
+      .fill(0x065f46)
+      .stroke({ width: 1.4, color: 0xffd84d, alpha: 0.95 });
+    this.autoRemainingBadge.addChild(badgeBg);
+
+    this.autoRemainingText = new Text({
+      text: '30',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 10,
+        fontWeight: '800',
+        fill: 0xfef08a,
+      },
+    });
+    this.autoRemainingText.anchor.set(0.5);
+    this.autoRemainingBadge.addChild(this.autoRemainingText);
+    this.autoBtnContainer.addChild(this.autoRemainingBadge);
 
     // Top-right corner clean green X icon (no circular background) matching reference
     this.buildTopRightMenuButton(hudLayer, DESIGN_WIDTH - 28, 32);
@@ -1777,7 +2020,7 @@ export class FortuneTigerEngine {
     this.winLabelText.visible = showWin;
     this.winText.visible = showWin;
     if (showWin) {
-      this.setFittedText(this.winText, formatBrlCurrency(winCents), 104);
+      this.setFittedText(this.winText, formatBrlCurrency(winCents), 100);
     }
   }
 
@@ -1814,6 +2057,7 @@ export class FortuneTigerEngine {
     btn.on('pointerupoutside', () => btn.scale.set(1));
     btn.on('pointertap', () => this.toggleMenu(true));
 
+    this.topRightMenuBtn = btn;
     hudLayer.addChild(btn);
   }
 
@@ -1825,31 +2069,38 @@ export class FortuneTigerEngine {
   ): void {
     const lineCol = 0xf5d0c5;
     if (key === 'bal') {
-      // Clean circular profile/wallet badge icon matching official left pill
-      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.3, color: lineCol, alpha: 0.85 });
-      g.beginPath().circle(cx, cy - 2.2, 3.2).stroke({ width: 1.3, color: lineCol, alpha: 0.9 });
+      // Clean circular user/wallet icon matching left BRL balance capsule
+      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.4, color: lineCol, alpha: 0.88 });
+      g.beginPath().circle(cx, cy - 2.3, 3.3).stroke({ width: 1.4, color: lineCol, alpha: 0.92 });
       g.beginPath()
-        .arc(cx, cy + 7, 5.2, Math.PI * 1.15, Math.PI * 1.85)
-        .stroke({ width: 1.3, color: lineCol, alpha: 0.9 });
+        .arc(cx, cy + 7.1, 5.2, Math.PI * 1.15, Math.PI * 1.85)
+        .stroke({ width: 1.4, color: lineCol, alpha: 0.92 });
     } else if (key === 'bet') {
-      // Clean circular coin-target icon matching official right pill
-      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.3, color: lineCol, alpha: 0.85 });
-      g.beginPath().circle(cx, cy, 5.8).stroke({ width: 1.1, color: lineCol, alpha: 0.8 });
-      g.beginPath().moveTo(cx - 11.5, cy).lineTo(cx - 7.5, cy).stroke({ width: 1.2, color: lineCol });
-      g.beginPath().moveTo(cx + 7.5, cy).lineTo(cx + 11.5, cy).stroke({ width: 1.2, color: lineCol });
-      g.beginPath().moveTo(cx, cy - 11.5).lineTo(cx, cy - 7.5).stroke({ width: 1.2, color: lineCol });
-      g.beginPath().moveTo(cx, cy + 7.5).lineTo(cx, cy + 11.5).stroke({ width: 1.2, color: lineCol });
+      // Clean circular coin-target icon matching right BRL bet capsule
+      g.beginPath().circle(cx, cy, 11.5).stroke({ width: 1.4, color: lineCol, alpha: 0.88 });
+      g.beginPath().circle(cx, cy, 5.8).stroke({ width: 1.2, color: lineCol, alpha: 0.85 });
+      g.beginPath().moveTo(cx - 11.5, cy).lineTo(cx - 7.5, cy).stroke({ width: 1.3, color: lineCol });
+      g.beginPath().moveTo(cx + 7.5, cy).lineTo(cx + 11.5, cy).stroke({ width: 1.3, color: lineCol });
+      g.beginPath().moveTo(cx, cy - 11.5).lineTo(cx, cy - 7.5).stroke({ width: 1.3, color: lineCol });
+      g.beginPath().moveTo(cx, cy + 7.5).lineTo(cx, cy + 11.5).stroke({ width: 1.3, color: lineCol });
     } else {
-      // Official PG shield outline in center pill when idle
-      g.beginPath()
-        .moveTo(cx - 10, cy - 9.5)
-        .lineTo(cx + 10, cy - 9.5)
-        .lineTo(cx + 9.2, cy + 2)
-        .lineTo(cx, cy + 11)
-        .lineTo(cx - 9.2, cy + 2)
-        .closePath()
-        .fill({ color: 0x3b050a, alpha: 0.45 })
-        .stroke({ width: 1.5, color: 0xdca5a5, alpha: 0.78 });
+      // Bespoke sculpted hexagonal/circular gold-rimmed crest medallion (zero placeholder shield look)
+      const outerR = 13.5;
+      const innerR = 10.2;
+      const hexPts: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i - Math.PI / 6;
+        hexPts.push(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+      }
+      g.poly(hexPts)
+        .fill({ color: 0x2b0305, alpha: 0.96 })
+        .stroke({ width: 1.8, color: 0xffd84d, alpha: 0.92 });
+      g.circle(cx, cy, innerR)
+        .fill({ color: 0x54080e, alpha: 0.9 })
+        .stroke({ width: 1, color: 0xfef08a, alpha: 0.55 });
+      // Subtle top/bottom gold accent pips
+      g.circle(cx, cy - innerR + 1.5, 1.3).fill(0xffd84d);
+      g.circle(cx, cy + innerR - 1.5, 1.3).fill(0xffd84d);
     }
   }
 
@@ -1987,6 +2238,43 @@ export class FortuneTigerEngine {
     return group;
   }
 
+  private drawVolumeSliderVisuals(
+    trackBg: Graphics,
+    fillGfx: Graphics,
+    thumbGfx: Graphics,
+    pctText: Text | undefined,
+    volume: number,
+    muted: boolean,
+    trackW: number
+  ): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    const fillW = Math.max(0, Math.round(trackW * clamped));
+    const fillColor = muted ? 0x6b7280 : 0x10b981;
+    const thumbColor = muted ? 0x9ca3af : 0xffd84d;
+
+    trackBg.clear();
+    trackBg
+      .roundRect(0, 7, trackW, 8, 4)
+      .fill(0x1b0306)
+      .stroke({ width: 1, color: 0xd4af37, alpha: 0.35 });
+
+    fillGfx.clear();
+    if (fillW > 0) {
+      fillGfx.roundRect(0, 7, fillW, 8, 4).fill(fillColor);
+    }
+
+    thumbGfx.clear();
+    thumbGfx
+      .circle(fillW, 11, 7.5)
+      .fill(thumbColor)
+      .stroke({ width: 1.5, color: 0x2b0305, alpha: 0.9 });
+
+    if (pctText) {
+      pctText.text = muted ? '0%' : `${Math.round(clamped * 100)}%`;
+      pctText.style.fill = muted ? 0x9ca3af : 0xffd84d;
+    }
+  }
+
   private syncSoundVisuals(): void {
     const muted = this.sound.isMuted();
     if (this.modalSoundBtnLabel && this.modalSoundBtnBg) {
@@ -2001,11 +2289,33 @@ export class FortuneTigerEngine {
     if (this.menuSoundBtnLabel && this.menuSoundBtnBg) {
       this.menuSoundBtnBg.clear();
       this.menuSoundBtnBg
-        .roundRect(0, 0, 320, 48, 12)
+        .roundRect(0, 0, 320, 44, 12)
         .fill(muted ? 0x3d090f : 0x064e3b)
         .stroke({ width: 1.4, color: muted ? 0xfb7185 : 0x34d399, alpha: 0.88 });
       this.menuSoundBtnLabel.text = muted ? 'Som do Jogo: Desativado' : 'Som do Jogo: Ativo';
       this.menuSoundBtnLabel.style.fill = muted ? 0xfecdd3 : 0xa7f3d0;
+    }
+    if (this.bgmPctText) {
+      this.drawVolumeSliderVisuals(
+        this.bgmSliderTrackBg,
+        this.bgmSliderFillGfx,
+        this.bgmSliderThumbGfx,
+        this.bgmPctText,
+        this.sound.getBgmVolume(),
+        muted,
+        216
+      );
+    }
+    if (this.sfxPctText) {
+      this.drawVolumeSliderVisuals(
+        this.sfxSliderTrackBg,
+        this.sfxSliderFillGfx,
+        this.sfxSliderThumbGfx,
+        this.sfxPctText,
+        this.sound.getSfxVolume(),
+        muted,
+        216
+      );
     }
   }
 
@@ -2025,17 +2335,35 @@ export class FortuneTigerEngine {
     this.winOverlayContainer.visible = false;
     this.winOverlayContainer.eventMode = 'static';
     this.winOverlayContainer.cursor = 'pointer';
-    this.winOverlayContainer.on('pointertap', () => this.skipRollup());
+    this.winOverlayContainer.on('pointertap', () => {
+      if (this.rollup.active) {
+        this.skipRollup();
+      } else {
+        this.sound.playClick();
+        this.dismissWinOverlay();
+      }
+    });
 
+    // Dark translucent scrim centered over the 3x3 grid and viewport
     const backdrop = new Graphics();
-    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x160204, alpha: 0.76 });
+    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+      color: 0x100204,
+      alpha: 0.78,
+    });
     this.winOverlayContainer.addChild(backdrop);
 
-    // Processed radial gold Halo behind celebration card
+    const cardCx = this.reelCenterX || 270;
+    const cardCy = this.reelCenterY || 464;
+    const cardW = 444;
+    const cardH = 224;
+    const cardX = cardCx - cardW * 0.5;
+    const cardY = cardCy - cardH * 0.5;
+
+    // Processed radial gold Halo rotating behind celebration card
     if (this.textures.winHalo) {
       const halo = new Sprite(this.textures.winHalo);
       halo.anchor.set(0.5);
-      halo.position.set(270, 448);
+      halo.position.set(cardCx, cardCy);
       halo.blendMode = 'add';
       const haloScale = 520 / Math.max(1, this.textures.winHalo.width);
       halo.scale.set(haloScale);
@@ -2044,11 +2372,19 @@ export class FortuneTigerEngine {
       this.winOverlayContainer.addChild(halo);
     }
 
+    const cardShadow = new Graphics();
+    cardShadow
+      .roundRect(cardX - 4, cardY + 6, cardW + 8, cardH + 6, 28)
+      .fill({ color: 0x050101, alpha: 0.55 });
+    this.winOverlayContainer.addChild(cardShadow);
+
     const card = new Graphics();
     card
-      .roundRect(46, 368, 448, 214, 26)
-      .fill({ color: 0x3b050c, alpha: 0.96 })
-      .stroke({ width: 3.5, color: 0xffd55a, alpha: 0.96 });
+      .roundRect(cardX, cardY, cardW, cardH, 26)
+      .fill({ color: 0x38050b, alpha: 0.96 })
+      .stroke({ width: 3.5, color: 0xffd55a, alpha: 0.96 })
+      .roundRect(cardX + 5, cardY + 5, cardW - 10, cardH - 10, 21)
+      .stroke({ width: 1, color: 0xfef08a, alpha: 0.32 });
     this.winOverlayContainer.addChild(card);
 
     this.winTierText = new Text({
@@ -2059,31 +2395,31 @@ export class FortuneTigerEngine {
         fontWeight: '800',
         fill: 0xffe066,
         stroke: { color: 0x240402, width: 6 },
-        letterSpacing: 1.2,
+        letterSpacing: 1.5,
       },
     });
     this.winTierText.anchor.set(0.5);
-    this.winTierText.position.set(270, 424);
+    this.winTierText.position.set(cardCx, cardCy - 56);
     this.winOverlayContainer.addChild(this.winTierText);
 
     this.winAmountText = new Text({
       text: 'R$ 0,00',
       style: {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 42,
+        fontSize: 44,
         fontWeight: '800',
         fill: 0xffe57f,
         stroke: { color: 0x240402, width: 7.5 },
         dropShadow: {
           color: 0x000000,
-          alpha: 0.7,
+          alpha: 0.72,
           blur: 6,
           distance: 3,
         },
       },
     });
     this.winAmountText.anchor.set(0.5);
-    this.winAmountText.position.set(270, 492);
+    this.winAmountText.position.set(cardCx, cardCy + 6);
     this.winOverlayContainer.addChild(this.winAmountText);
 
     this.winSubHintText = new Text({
@@ -2096,7 +2432,8 @@ export class FortuneTigerEngine {
       },
     });
     this.winSubHintText.anchor.set(0.5);
-    this.winSubHintText.position.set(270, 550);
+    this.winSubHintText.alpha = 0.78;
+    this.winSubHintText.position.set(cardCx, cardCy + 80);
     this.winOverlayContainer.addChild(this.winSubHintText);
 
     winLayer.addChild(this.winOverlayContainer);
@@ -2342,13 +2679,16 @@ export class FortuneTigerEngine {
     this.menuModalContainer.eventMode = 'static';
 
     const backdrop = new Graphics();
-    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x0b0103, alpha: 0.84 });
+    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+      color: 0x0b0103,
+      alpha: 0.84,
+    });
     backdrop.eventMode = 'static';
     backdrop.on('pointertap', () => this.toggleMenu(false));
     this.menuModalContainer.addChild(backdrop);
 
     const cardW = 368;
-    const cardH = 382;
+    const cardH = 508;
     const cardX = (DESIGN_WIDTH - cardW) / 2;
     const cardY = (DESIGN_HEIGHT - cardH) / 2;
 
@@ -2371,7 +2711,7 @@ export class FortuneTigerEngine {
       },
     });
     title.anchor.set(0.5);
-    title.position.set(DESIGN_WIDTH / 2, cardY + 36);
+    title.position.set(DESIGN_WIDTH / 2, cardY + 34);
     this.menuModalContainer.addChild(title);
 
     const btnX = cardX + 24;
@@ -2390,7 +2730,7 @@ export class FortuneTigerEngine {
       row.cursor = 'pointer';
 
       const bg = new Graphics();
-      bg.roundRect(0, 0, btnW, 48, 12)
+      bg.roundRect(0, 0, btnW, 44, 12)
         .fill(fillColor)
         .stroke({ width: 1.3, color: 0xd4af37, alpha: 0.72 });
       row.addChild(bg);
@@ -2399,13 +2739,13 @@ export class FortuneTigerEngine {
         text: label,
         style: {
           fontFamily: 'Plus Jakarta Sans, sans-serif',
-          fontSize: 14,
+          fontSize: 13.5,
           fontWeight: '800',
           fill: textColor,
         },
       });
       txt.anchor.set(0.5);
-      txt.position.set(btnW / 2, 24);
+      txt.position.set(btnW / 2, 22);
       row.addChild(txt);
       row.on('pointertap', onTap);
       this.menuModalContainer.addChild(row);
@@ -2413,7 +2753,7 @@ export class FortuneTigerEngine {
 
     // 1. Toggle Sound row
     const soundRow = new Container();
-    soundRow.position.set(btnX, cardY + 72);
+    soundRow.position.set(btnX, cardY + 64);
     soundRow.eventMode = 'static';
     soundRow.cursor = 'pointer';
     soundRow.addChild(this.menuSoundBtnBg);
@@ -2421,13 +2761,13 @@ export class FortuneTigerEngine {
       text: 'Som do Jogo: Ativo',
       style: {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
-        fontSize: 14,
+        fontSize: 13.5,
         fontWeight: '800',
         fill: 0xa7f3d0,
       },
     });
     this.menuSoundBtnLabel.anchor.set(0.5);
-    this.menuSoundBtnLabel.position.set(btnW / 2, 24);
+    this.menuSoundBtnLabel.position.set(btnW / 2, 22);
     soundRow.addChild(this.menuSoundBtnLabel);
     soundRow.on('pointertap', () => {
       const nextMuted = this.sound.toggleMute();
@@ -2437,27 +2777,178 @@ export class FortuneTigerEngine {
     });
     this.menuModalContainer.addChild(soundRow);
 
-    // 2. Paytable & Rules
-    addMenuRow(cardY + 132, 'Tabela de Pagamentos e Regras', 0x3b070e, 0xfef3c7, () => {
+    // 2. BGM & SFX Volume Sliders Box
+    const buildVolumeRow = (
+      y: number,
+      titleLabel: string,
+      trackBg: Graphics,
+      fillGfx: Graphics,
+      thumbGfx: Graphics,
+      getVol: () => number,
+      setVol: (v: number) => void
+    ): Text => {
+      const row = new Container();
+      row.position.set(btnX, y);
+
+      const boxBg = new Graphics();
+      boxBg
+        .roundRect(0, 0, btnW, 56, 12)
+        .fill(0x33060c)
+        .stroke({ width: 1, color: 0xd4af37, alpha: 0.4 });
+      row.addChild(boxBg);
+
+      const lbl = new Text({
+        text: titleLabel,
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 11.5,
+          fontWeight: '700',
+          fill: 0xfef3c7,
+        },
+      });
+      lbl.position.set(12, 7);
+      row.addChild(lbl);
+
+      const pctText = new Text({
+        text: `${Math.round(getVol() * 100)}%`,
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 11.5,
+          fontWeight: '800',
+          fill: 0xffd84d,
+        },
+      });
+      pctText.anchor.set(1, 0);
+      pctText.position.set(btnW - 12, 7);
+      row.addChild(pctText);
+
+      const applyDelta = (delta: number) => {
+        if (this.sound.isMuted()) {
+          this.sound.setMuted(false, true);
+          this.options.onToggleSound?.(true);
+        }
+        setVol(Math.max(0, Math.min(1, Math.round((getVol() + delta) * 10) / 10)));
+        this.sound.playClick();
+        this.syncSoundVisuals();
+      };
+
+      const makeStepBtn = (bx: number, text: string, delta: number) => {
+        const b = new Container();
+        b.position.set(bx, 28);
+        b.eventMode = 'static';
+        b.cursor = 'pointer';
+        const g = new Graphics();
+        g.roundRect(0, 0, 28, 22, 7)
+          .fill(0x4b0810)
+          .stroke({ width: 1, color: 0xd4af37, alpha: 0.55 });
+        b.addChild(g);
+        const t = new Text({
+          text,
+          style: {
+            fontFamily: 'Plus Jakarta Sans, sans-serif',
+            fontSize: 14,
+            fontWeight: '800',
+            fill: 0xffd84d,
+          },
+        });
+        t.anchor.set(0.5);
+        t.position.set(14, 11);
+        b.addChild(t);
+        b.on('pointertap', () => applyDelta(delta));
+        row.addChild(b);
+      };
+
+      makeStepBtn(12, '−', -0.1);
+
+      const trackContainer = new Container();
+      trackContainer.position.set(52, 28);
+      trackContainer.eventMode = 'static';
+      trackContainer.cursor = 'pointer';
+      const hitArea = new Graphics();
+      hitArea.rect(-8, -4, 232, 30).fill({ color: 0x000000, alpha: 0.001 });
+      trackContainer.addChild(hitArea);
+      trackContainer.addChild(trackBg);
+      trackContainer.addChild(fillGfx);
+      trackContainer.addChild(thumbGfx);
+
+      const updateFromGlobalX = (globalX: number) => {
+        const local = trackContainer.toLocal({ x: globalX, y: 0 });
+        const ratio = Math.max(0, Math.min(1, local.x / 216));
+        if (this.sound.isMuted() && ratio > 0) {
+          this.sound.setMuted(false, true);
+          this.options.onToggleSound?.(true);
+        }
+        setVol(ratio);
+        this.syncSoundVisuals();
+      };
+
+      let dragging = false;
+      trackContainer.on('pointerdown', (ev) => {
+        dragging = true;
+        this.sound.unlockFromGesture();
+        updateFromGlobalX(ev.global.x);
+      });
+      trackContainer.on('pointermove', (ev) => {
+        if (dragging) updateFromGlobalX(ev.global.x);
+      });
+      trackContainer.on('pointerup', () => {
+        if (dragging) {
+          dragging = false;
+          this.sound.playClick();
+        }
+      });
+      trackContainer.on('pointerupoutside', () => {
+        dragging = false;
+      });
+      row.addChild(trackContainer);
+
+      makeStepBtn(280, '+', 0.1);
+
+      this.menuModalContainer.addChild(row);
+      return pctText;
+    };
+
+    this.bgmPctText = buildVolumeRow(
+      cardY + 118,
+      'Música de Fundo (BGM)',
+      this.bgmSliderTrackBg,
+      this.bgmSliderFillGfx,
+      this.bgmSliderThumbGfx,
+      () => this.sound.getBgmVolume(),
+      (v) => this.sound.setBgmVolume(v)
+    );
+
+    this.sfxPctText = buildVolumeRow(
+      cardY + 182,
+      'Efeitos Sonoros (SFX)',
+      this.sfxSliderTrackBg,
+      this.sfxSliderFillGfx,
+      this.sfxSliderThumbGfx,
+      () => this.sound.getSfxVolume(),
+      (v) => this.sound.setSfxVolume(v)
+    );
+
+    // 3. Paytable & Rules
+    addMenuRow(cardY + 250, 'Tabela de Pagamentos e Regras', 0x3b070e, 0xfef3c7, () => {
       this.toggleMenu(false);
       this.togglePaytable(true);
     });
 
-    // 3. Round History
-    addMenuRow(cardY + 192, 'Histórico de Rodadas', 0x3b070e, 0xfef3c7, () => {
+    // 4. Round History
+    addMenuRow(cardY + 304, 'Histórico de Rodadas', 0x3b070e, 0xfef3c7, () => {
       this.toggleMenu(false);
       this.toggleHistory(true);
     });
 
-    // 4. Back to Lobby
-    addMenuRow(cardY + 252, 'Voltar ao Lobby 89R', 0x7f1d1d, 0xffe082, () => {
+    // 5. Back to Lobby
+    addMenuRow(cardY + 358, 'Voltar ao Lobby 89R', 0x7f1d1d, 0xffe082, () => {
       this.sound.playClick();
       this.toggleMenu(false);
       this.options.onExit?.();
     });
 
-    // 5. Close menu
-    addMenuRow(cardY + 314, 'Continuar Jogando', 0xf59e0b, 0x1e0204, () => {
+    // 6. Close menu
+    addMenuRow(cardY + 422, 'Continuar Jogando', 0xf59e0b, 0x1e0204, () => {
       this.toggleMenu(false);
     });
 
@@ -2569,6 +3060,213 @@ export class FortuneTigerEngine {
     modalLayer.addChild(this.historyModalContainer);
   }
 
+  private buildAutoSpinModalLayer(): void {
+    const modalLayer = this.layers.getLayer(LayerZ.MODAL);
+    this.autoSpinModalContainer.visible = false;
+    this.autoSpinModalContainer.eventMode = 'static';
+
+    const backdrop = new Graphics();
+    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+      color: 0x0b0103,
+      alpha: 0.84,
+    });
+    backdrop.eventMode = 'static';
+    backdrop.on('pointertap', () => this.toggleAutoSpinModal(false));
+    this.autoSpinModalContainer.addChild(backdrop);
+
+    const cardW = 420;
+    const cardH = 356;
+    const cardX = (DESIGN_WIDTH - cardW) / 2;
+    const cardY = (DESIGN_HEIGHT - cardH) / 2;
+
+    const panel = new Graphics();
+    panel
+      .roundRect(cardX, cardY, cardW, cardH, 22)
+      .fill(0x280408)
+      .stroke({ width: 2.5, color: 0xffd84d, alpha: 0.94 });
+    panel.eventMode = 'static';
+    this.autoSpinModalContainer.addChild(panel);
+
+    const title = new Text({
+      text: 'GIRO AUTOMÁTICO',
+      style: {
+        fontFamily: 'Cinzel, serif',
+        fontSize: 21,
+        fontWeight: '800',
+        fill: 0xffd84d,
+        letterSpacing: 1,
+      },
+    });
+    title.anchor.set(0.5);
+    title.position.set(DESIGN_WIDTH / 2, cardY + 38);
+    this.autoSpinModalContainer.addChild(title);
+
+    const subtitle = new Text({
+      text: 'Escolha quantas rodadas deseja girar automaticamente',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 12.5,
+        fontWeight: '600',
+        fill: 0xfde68a,
+      },
+    });
+    subtitle.anchor.set(0.5);
+    subtitle.position.set(DESIGN_WIDTH / 2, cardY + 68);
+    this.autoSpinModalContainer.addChild(subtitle);
+
+    const presets = [10, 30, 50, 80, 1000];
+    const gridGap = 12;
+    const cellW = 116;
+    const cellH = 66;
+    const topRowW = 3 * cellW + 2 * gridGap;
+    const botRowW = 2 * cellW + gridGap;
+    const topStartX = (DESIGN_WIDTH - topRowW) / 2;
+    const botStartX = (DESIGN_WIDTH - botRowW) / 2;
+
+    presets.forEach((count, idx) => {
+      const isTopRow = idx < 3;
+      const col = isTopRow ? idx : idx - 3;
+      const bx = (isTopRow ? topStartX : botStartX) + col * (cellW + gridGap);
+      const by = cardY + (isTopRow ? 98 : 176);
+
+      const cell = new Container();
+      cell.position.set(bx, by);
+      cell.eventMode = 'static';
+      cell.cursor = 'pointer';
+
+      const bg = new Graphics();
+      cell.addChild(bg);
+
+      const label = new Text({
+        text: count === 1000 ? '1.000' : String(count),
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 22,
+          fontWeight: '800',
+          fill: 0xffffff,
+        },
+      });
+      label.anchor.set(0.5);
+      label.position.set(cellW / 2, 24);
+      cell.addChild(label);
+
+      const sub = new Text({
+        text: 'GIROS',
+        style: {
+          fontFamily: 'Plus Jakarta Sans, sans-serif',
+          fontSize: 10,
+          fontWeight: '700',
+          fill: 0xfde68a,
+          letterSpacing: 1,
+        },
+      });
+      sub.anchor.set(0.5);
+      sub.position.set(cellW / 2, 48);
+      cell.addChild(sub);
+
+      cell.on('pointertap', () => {
+        this.sound.playClick();
+        this.selectedAutoSpinCount = count;
+        this.refreshAutoSpinModalSelection();
+      });
+
+      this.autoSpinOptionCards.set(count, { bg, label, sub });
+      this.autoSpinModalContainer.addChild(cell);
+    });
+
+    // Bottom CTA row: Cancelar | Iniciar Auto Giro
+    const btnY = cardY + cardH - 72;
+    const cancelBtn = new Container();
+    cancelBtn.position.set(cardX + 24, btnY);
+    cancelBtn.eventMode = 'static';
+    cancelBtn.cursor = 'pointer';
+    const cancelBg = new Graphics();
+    cancelBg
+      .roundRect(0, 0, 140, 46, 12)
+      .fill(0x3b070e)
+      .stroke({ width: 1.4, color: 0xfca5a5, alpha: 0.45 });
+    cancelBtn.addChild(cancelBg);
+    const cancelLbl = new Text({
+      text: 'Cancelar',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14,
+        fontWeight: '700',
+        fill: 0xfecdd3,
+      },
+    });
+    cancelLbl.anchor.set(0.5);
+    cancelLbl.position.set(70, 23);
+    cancelBtn.addChild(cancelLbl);
+    cancelBtn.on('pointertap', () => this.toggleAutoSpinModal(false));
+    this.autoSpinModalContainer.addChild(cancelBtn);
+
+    const startBtn = new Container();
+    startBtn.position.set(cardX + 178, btnY);
+    startBtn.eventMode = 'static';
+    startBtn.cursor = 'pointer';
+    const startBg = new Graphics();
+    startBg
+      .roundRect(0, 0, 218, 46, 12)
+      .fill(0x10b981)
+      .stroke({ width: 1.6, color: 0xffd84d, alpha: 0.95 });
+    startBtn.addChild(startBg);
+    this.autoSpinStartLabel = new Text({
+      text: 'Iniciar (30 Giros)',
+      style: {
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        fontSize: 14.5,
+        fontWeight: '800',
+        fill: 0x052e16,
+      },
+    });
+    this.autoSpinStartLabel.anchor.set(0.5);
+    this.autoSpinStartLabel.position.set(109, 23);
+    startBtn.addChild(this.autoSpinStartLabel);
+    startBtn.on('pointertap', () => this.confirmAutoSpinSelection());
+    this.autoSpinModalContainer.addChild(startBtn);
+
+    this.refreshAutoSpinModalSelection();
+    modalLayer.addChild(this.autoSpinModalContainer);
+  }
+
+  private refreshAutoSpinModalSelection(): void {
+    const cellW = 116;
+    const cellH = 66;
+    for (const [count, parts] of this.autoSpinOptionCards.entries()) {
+      const active = count === this.selectedAutoSpinCount;
+      parts.bg.clear();
+      parts.bg
+        .roundRect(0, 0, cellW, cellH, 14)
+        .fill(active ? 0x064e3b : 0x3b070e)
+        .stroke({
+          width: active ? 2.4 : 1.2,
+          color: active ? 0x34d399 : 0xd4af37,
+          alpha: active ? 0.98 : 0.45,
+        });
+      parts.label.style.fill = active ? 0xffd84d : 0xffffff;
+      parts.sub.style.fill = active ? 0xa7f3d0 : 0xfde68a;
+    }
+    if (this.autoSpinStartLabel) {
+      const formatted =
+        this.selectedAutoSpinCount === 1000 ? '1.000' : String(this.selectedAutoSpinCount);
+      this.autoSpinStartLabel.text = `Iniciar (${formatted} Giros)`;
+    }
+  }
+
+  private confirmAutoSpinSelection(): void {
+    this.autoSpinModalOpen = false;
+    this.autoSpinModalContainer.visible = false;
+    this.autoMode = true;
+    this.autoSpinsRemaining = this.selectedAutoSpinCount;
+    this.sound.playToggle(true);
+    this.redrawModeRings();
+    this.setMarquee(`Giro Automático: ${this.autoSpinsRemaining}x`, false, !this.isSpinning);
+    if (!this.isSpinning && !this.rollup.active && this.engineState === 'IDLE') {
+      this.handleSpinPress();
+    }
+  }
+
   private refreshHistoryModalRows(): void {
     this.historyRowsContainer.removeChildren().forEach((c) => c.destroy());
     const list = this.spinHistory.slice(0, 10);
@@ -2640,6 +3338,15 @@ export class FortuneTigerEngine {
         .beginPath()
         .circle(0, 0, 27)
         .stroke({ width: 1.5, color: 0xfde047, alpha: 0.65 });
+      this.autoRemainingBadge.visible = this.autoSpinsRemaining > 0;
+      if (this.autoRemainingText) {
+        this.autoRemainingText.text =
+          this.autoSpinsRemaining >= 1000
+            ? '1k'
+            : String(Math.max(0, this.autoSpinsRemaining));
+      }
+    } else {
+      this.autoRemainingBadge.visible = false;
     }
   }
 
@@ -2651,14 +3358,30 @@ export class FortuneTigerEngine {
   }
 
   private toggleAuto(): void {
-    this.autoMode = !this.autoMode;
-    this.sound.playToggle(this.autoMode);
-    this.redrawModeRings();
-    if (this.autoMode && !this.isSpinning && !this.rollup.active) {
-      this.handleSpinPress();
-    } else if (!this.autoMode) {
+    if (this.autoMode) {
+      this.autoMode = false;
+      this.autoSpinsRemaining = 0;
+      this.sound.playToggle(false);
+      this.redrawModeRings();
       this.setMarquee('Giro Automático Pausado', false, !this.isSpinning);
+      return;
     }
+    this.toggleAutoSpinModal(!this.autoSpinModalOpen);
+  }
+
+  private toggleAutoSpinModal(open: boolean): void {
+    this.sound.playClick();
+    if (open) {
+      this.paytableOpen = false;
+      this.paytableModalContainer.visible = false;
+      this.menuOpen = false;
+      this.menuModalContainer.visible = false;
+      this.historyOpen = false;
+      this.historyModalContainer.visible = false;
+      this.refreshAutoSpinModalSelection();
+    }
+    this.autoSpinModalOpen = open;
+    this.autoSpinModalContainer.visible = open;
   }
 
   private changeBet(delta: -1 | 1): void {
@@ -2668,7 +3391,7 @@ export class FortuneTigerEngine {
     this.sound.playClick();
     this.betIndex = nextIdx;
     const betCents = BET_LEVELS_CENTS[this.betIndex];
-    this.setFittedText(this.betText, formatBrlCurrency(betCents), 104);
+    this.setFittedText(this.betText, formatBrlCurrency(betCents), 116);
     this.syncBetButtonsState();
     this.setMarquee(`Aposta: ${formatBrlCurrency(betCents)}`, false, true);
   }
@@ -2680,6 +3403,8 @@ export class FortuneTigerEngine {
       this.menuModalContainer.visible = false;
       this.historyOpen = false;
       this.historyModalContainer.visible = false;
+      this.autoSpinModalOpen = false;
+      this.autoSpinModalContainer.visible = false;
     }
     this.paytableOpen = open;
     this.paytableModalContainer.visible = open;
@@ -2693,6 +3418,8 @@ export class FortuneTigerEngine {
       this.paytableModalContainer.visible = false;
       this.historyOpen = false;
       this.historyModalContainer.visible = false;
+      this.autoSpinModalOpen = false;
+      this.autoSpinModalContainer.visible = false;
     }
     this.menuOpen = open;
     this.menuModalContainer.visible = open;
@@ -2706,6 +3433,8 @@ export class FortuneTigerEngine {
       this.paytableModalContainer.visible = false;
       this.menuOpen = false;
       this.menuModalContainer.visible = false;
+      this.autoSpinModalOpen = false;
+      this.autoSpinModalContainer.visible = false;
       this.refreshHistoryModalRows();
     }
     this.historyOpen = open;
@@ -2722,35 +3451,52 @@ export class FortuneTigerEngine {
   }
 
   private applyMarqueeMessage(msg: string, color: number, allowIdleScroll = false): void {
-    if (!this.marqueeText || this.destroyed) return;
-    this.marqueeText.style.fontFamily = 'Fredoka, Baloo 2, Plus Jakarta Sans, sans-serif';
-    this.marqueeText.style.fill = color;
-    this.marqueeText.style.fontStyle = 'normal';
-    this.marqueeText.style.fontWeight = '700';
-    this.marqueeText.style.stroke = { color: 0x1b0204, width: 4 };
-    this.marqueeText.style.dropShadow = {
-      color: 0x100102,
-      alpha: 0.88,
-      blur: 3,
-      distance: 1.8,
-      angle: Math.PI / 6,
-    };
+    if (!this.marqueeText || !this.marqueeStrokeText || this.destroyed) return;
+
+    const goldGrad = new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [
+        { offset: 0, color: color === 0xffe875 ? 0xfff3a8 : 0xffe875 },
+        { offset: 0.48, color: color },
+        { offset: 1, color: 0xffc400 },
+      ],
+    });
+
+    this.marqueeText.style.fontFamily = 'Barlow Condensed, Fredoka, Plus Jakarta Sans, sans-serif';
+    this.marqueeText.style.fill = goldGrad;
+    this.marqueeText.style.fontWeight = '800';
+
+    this.marqueeStrokeText.style.fontFamily = 'Barlow Condensed, Fredoka, Plus Jakarta Sans, sans-serif';
+    this.marqueeStrokeText.style.fill = 0x220203;
+    this.marqueeStrokeText.style.fontWeight = '800';
+    this.marqueeStrokeText.style.stroke = { color: 0x220203, width: 7.5, join: 'round' };
 
     this.marqueeText.text = msg;
     this.marqueeText.scale.set(1);
+    this.marqueeStrokeText.text = msg;
+    this.marqueeStrokeText.scale.set(1);
 
-    const ribbonWidth = 408;
-    if (allowIdleScroll && this.marqueeText.width > 240) {
+    const ribbonWidth = 412;
+    if (allowIdleScroll && this.marqueeText.width > 250) {
       this.marqueeScrollMode = true;
-      this.marqueeText.position.set(478 + this.marqueeText.width * 0.5, this.marqueeRibbonCy);
+      const startX = 480 + this.marqueeText.width * 0.5;
+      this.marqueeText.position.set(startX, this.marqueeRibbonCy);
+      this.marqueeStrokeText.position.set(startX, this.marqueeRibbonCy);
       this.marqueeText.alpha = 1;
+      this.marqueeStrokeText.alpha = 1;
     } else {
       this.marqueeScrollMode = false;
       if (this.marqueeText.width > ribbonWidth && this.marqueeText.width > 0) {
-        this.marqueeText.scale.set(ribbonWidth / this.marqueeText.width);
+        const s = ribbonWidth / this.marqueeText.width;
+        this.marqueeText.scale.set(s);
+        this.marqueeStrokeText.scale.set(s);
       }
       this.marqueeText.position.set(DESIGN_WIDTH * 0.5, this.marqueeRibbonCy);
+      this.marqueeStrokeText.position.set(DESIGN_WIDTH * 0.5, this.marqueeRibbonCy);
       this.marqueeText.alpha = 1;
+      this.marqueeStrokeText.alpha = 1;
     }
   }
 
@@ -2760,26 +3506,39 @@ export class FortuneTigerEngine {
     if (resumeIdle) {
       this.marqueeIdlePhaseMs = 0;
     }
-    const color = isWinStyle ? 0xffe066 : 0x5ce6b8;
+    const color = isWinStyle ? 0xffe875 : 0xffd84d;
     this.applyMarqueeMessage(msg, color, false);
+  }
+
+  private getCellCenter(col: number, row: number): { x: number; y: number } {
+    const startX = Math.round(this.reelCenterX - this.gridWinW / 2);
+    const startY = Math.round(this.reelCenterY - this.gridWinH / 2);
+    return {
+      x: startX + col * this.colWidth + Math.round(this.colWidth * 0.5),
+      y: startY + row * this.rowHeight + Math.round(this.rowHeight * 0.5),
+    };
+  }
+
+  private async waitForColumnsSettled(timeoutMs = 1500): Promise<void> {
+    if (this.destroyed) return;
+    await Promise.race([
+      Promise.all(this.reelColumns.map((col) => col.waitUntilSettled())),
+      this.wait(timeoutMs),
+    ]);
   }
 
   private launchWildEnergyOrbs(matrix: Matrix3x3): void {
     if (!this.tigerRig) return;
+    this.wildOrbImpactCount = 0;
     const vfxLayer = this.layers.getLayer(LayerZ.VFX_PARTICLES);
     const orbTex = this.getEnergyOrbTexture();
-    const startX = this.reelCenterX - this.gridWinW / 2;
-    const startY = this.reelCenterY - this.gridWinH / 2;
     const target = this.tigerRig.getEnvelopeWorldPosition();
 
     let orbCount = 0;
     for (let c = 0; c < 3; c++) {
       for (let r = 0; r < 3; r++) {
         if (matrix[c]?.[r] !== 'WILD') continue;
-        const p0 = {
-          x: startX + (c + 0.5) * this.colWidth,
-          y: startY + (r + 0.5) * this.rowHeight,
-        };
+        const p0 = this.getCellCenter(c, r);
         const p1 = {
           x: (p0.x + target.x) * 0.5 - 46 - c * 14,
           y: Math.min(p0.y, target.y) - 68,
@@ -2926,10 +3685,14 @@ export class FortuneTigerEngine {
 
   private handleColumnLanded(colIndex: number): void {
     this.sound.playReelStop(colIndex);
+    if (colIndex === 2) {
+      this.sound.stopSpinLoop();
+    }
     this.spawnColumnLandingSparks(colIndex);
   }
 
   private startSuspenseEffects(): void {
+    this.sound.stopSpinLoop();
     this.suspenseActive = true;
     this.suspenseFrameGfx.visible = true;
     this.suspensePulseStep = 0;
@@ -2975,21 +3738,17 @@ export class FortuneTigerEngine {
 
   private spawnWinningCellHalos(): void {
     const haloTex = this.getSmoothRadialGlowTexture();
-    const startX = this.reelCenterX - this.gridWinW / 2;
-    const startY = this.reelCenterY - this.gridWinH / 2;
     const baseHaloScale = (Math.min(this.colWidth, this.rowHeight) * 1.15) / Math.max(1, haloTex.width);
 
     for (const coord of this.winningCellCoords) {
       const [cStr, rStr] = coord.split('_');
       const c = Number(cStr);
       const r = Number(rStr);
+      const pos = this.getCellCenter(c, r);
       const halo = new Sprite(haloTex);
       halo.anchor.set(0.5);
       halo.blendMode = 'add';
-      halo.position.set(
-        startX + (c + 0.5) * this.colWidth,
-        startY + (r + 0.5) * this.rowHeight
-      );
+      halo.position.set(pos.x, pos.y);
       halo.scale.set(baseHaloScale);
       halo.alpha = 0.85;
       this.winCellHalosLayer.addChild(halo);
@@ -3002,6 +3761,7 @@ export class FortuneTigerEngine {
       this.paytableOpen ||
       this.menuOpen ||
       this.historyOpen ||
+      this.autoSpinModalOpen ||
       this.engineState !== 'IDLE' ||
       this.isSpinning ||
       this.rollup.active ||
@@ -3013,10 +3773,16 @@ export class FortuneTigerEngine {
     const betCents = BET_LEVELS_CENTS[this.betIndex];
     if (this.balanceCents < betCents) {
       this.autoMode = false;
+      this.autoSpinsRemaining = 0;
       this.redrawModeRings();
       this.setMarquee('Saldo Insuficiente · Deposite PIX');
       this.options.onInsufficientBalance?.();
       return;
+    }
+
+    if (this.autoMode && this.autoSpinsRemaining > 0) {
+      this.autoSpinsRemaining = Math.max(0, this.autoSpinsRemaining - 1);
+      this.redrawModeRings();
     }
 
     this.engineState = 'SPINNING';
@@ -3033,6 +3799,7 @@ export class FortuneTigerEngine {
     this.tigerRig?.setMode('spin');
 
     this.sound.playSpinStart();
+    this.sound.startSpinLoop(this.turboMode);
     this.setMarquee(this.turboMode ? 'Modo Turbo Ativo!' : 'Rodadas no Recurso Tigre!');
 
     const balanceBeforeSpin = this.balanceCents;
@@ -3065,6 +3832,7 @@ export class FortuneTigerEngine {
         throw new Error(responseData.error || 'Erro ao processar giro no servidor.');
       }
     } catch (err) {
+      this.sound.stopSpinLoop();
       for (let c = 0; c < 3; c++) this.reelColumns[c].haltImmediate();
       this.tigerRig?.setMode('idle');
       this.setBalanceCents(balanceBeforeSpin);
@@ -3119,7 +3887,7 @@ export class FortuneTigerEngine {
 
     this.reelColumns[2].stopWithSymbols(responseData.initialMatrix[2]);
     this.engineState = 'EVALUATING';
-    await this.wait(this.turboMode ? 100 : 210);
+    await this.waitForColumnsSettled();
     if (this.destroyed) return;
 
     // Carta Misteriosa Reveal Sequence
@@ -3146,7 +3914,6 @@ export class FortuneTigerEngine {
     this.launchWildEnergyOrbs(responseData.finalMatrix);
 
     const winCents = responseData.totalWinCents;
-    this.setBalanceCents(responseData.newBalanceCents);
 
     this.spinHistory.unshift({
       id: responseData.spinId || responseData.round_id || `${Date.now()}`,
@@ -3201,28 +3968,35 @@ export class FortuneTigerEngine {
       }
 
       if (tier === 'BIG_WIN' || tier === 'MEGA_WIN' || tier === 'FULL_SCREEN') {
-        await this.runProgressiveWinOverlay(winCents, betCents, responseData.isFullScreenWin);
+        await this.runProgressiveWinOverlay(
+          winCents,
+          betCents,
+          responseData.isFullScreenWin,
+          responseData.newBalanceCents
+        );
       } else {
-        // Position floating 3D number over the first winning line center matching official game
+        // Position clean central callout centered safely inside the winning reels
         const firstLine = responseData.winningLines[0];
         if (firstLine) {
           const midRow = PAYLINES[firstLine.lineIndex][1];
-          const startY = this.reelCenterY - this.gridWinH / 2;
-          this.gridWinCalloutContainer.position.set(
-            this.reelCenterX,
-            startY + (midRow + 0.5) * this.rowHeight + 34
+          const startY = Math.round(this.reelCenterY - this.gridWinH / 2);
+          const rawY = startY + midRow * this.rowHeight + Math.round(this.rowHeight * 0.5) + 18;
+          const clampedY = Math.max(
+            startY + 46,
+            Math.min(startY + this.gridWinH - 46, rawY)
           );
+          this.gridWinCalloutContainer.position.set(this.reelCenterX, clampedY);
         } else {
           this.gridWinCalloutContainer.position.set(this.reelCenterX, this.reelCenterY);
         }
-        this.gridWinCalloutLabel.visible = false;
+        this.gridWinCalloutLabel.text = 'GANHO';
+        this.gridWinCalloutLabel.visible = true;
         this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(0), 360);
         this.gridWinCalloutContainer.visible = true;
-        await this.runHudOnlyRollup(winCents);
+        await this.runHudOnlyRollup(winCents, responseData.newBalanceCents);
       }
 
       if (this.destroyed) return;
-      this.options.onWinCredited?.(winCents, responseData.newBalanceCents);
       if (!this.autoMode) {
         this.scheduleTimer(() => {
           if (!this.destroyed && this.engineState === 'IDLE' && !this.isSpinning && !this.rollup.active) {
@@ -3231,6 +4005,7 @@ export class FortuneTigerEngine {
         }, this.turboMode ? 320 : 750);
       }
     } else {
+      this.setBalanceCents(responseData.newBalanceCents);
       this.updateWinPillDisplay(0);
       this.tigerRig?.setMode('idle');
       this.setMarquee('Ganhe até 2.500x!', false, true);
@@ -3254,10 +4029,17 @@ export class FortuneTigerEngine {
     }
 
     if (this.autoMode && !this.destroyed) {
+      if (this.autoSpinsRemaining <= 0) {
+        this.autoMode = false;
+        this.redrawModeRings();
+        this.setMarquee('Giro Automático Concluído', false, true);
+        return;
+      }
       const nextDelay = winCents > 0 ? (this.turboMode ? 420 : 950) : this.turboMode ? 240 : 420;
       this.scheduleTimer(() => {
         if (
           this.autoMode &&
+          this.autoSpinsRemaining > 0 &&
           this.engineState === 'IDLE' &&
           !this.isSpinning &&
           !this.rollup.active &&
@@ -3274,20 +4056,22 @@ export class FortuneTigerEngine {
     finalMatrix: Matrix3x3
   ): Promise<void> {
     if (!mystery.triggered || !mystery.revealedSymbol) return;
-    this.sound.playMysteryReveal();
+    this.sound.playMysteryReveal(mystery.globalMultiplier === 10);
+    if (mystery.globalMultiplier === 10) {
+      this.tigerRig?.setMode('bonus10x');
+    } else {
+      this.tigerRig?.setMode('tease');
+    }
+    this.tigerRig?.triggerFeatureCardReveal();
     this.setMarquee(
       mystery.globalMultiplier === 10
         ? 'CARTA MISTERIOSA · 10X!'
         : 'CARTA MISTERIOSA REVELADA!'
     );
 
-    const startX = this.reelCenterX - this.gridWinW / 2;
-    const startY = this.reelCenterY - this.gridWinH / 2;
-
     for (const [c, r] of mystery.cells) {
-      const cx = startX + (c + 0.5) * this.colWidth;
-      const cy = startY + (r + 0.5) * this.rowHeight;
-      this.spawnSparks(cx, cy, 12, 5.2);
+      const pos = this.getCellCenter(c, r);
+      this.spawnSparks(pos.x, pos.y, 12, 5.2);
     }
 
     await this.wait(this.turboMode ? 180 : 420);
@@ -3300,9 +4084,8 @@ export class FortuneTigerEngine {
           mystery.cells.some(([mc, mr]) => mc === c && mr === r)
         ) {
           this.reelColumns[c]?.replaceCellSymbol(r, finalMatrix[c][r]);
-          const cx = startX + (c + 0.5) * this.colWidth;
-          const cy = startY + (r + 0.5) * this.rowHeight;
-          this.spawnSparks(cx, cy, 8, 4.5);
+          const pos = this.getCellCenter(c, r);
+          this.spawnSparks(pos.x, pos.y, 8, 4.5);
         }
       }
     }
@@ -3322,6 +4105,7 @@ export class FortuneTigerEngine {
   ): Promise<void> {
     this.sound.playFeatureTrigger();
     this.tigerRig?.setMode('tease');
+    this.tigerRig?.triggerFeatureCardReveal();
     this.shakeIntensity = 6.5;
     this.spawnSparks(this.reelCenterX, this.reelCenterY - 30, 18, 6.2);
     this.spawnCoinBurstVfx(this.reelCenterX, this.reelCenterY, 270);
@@ -3345,12 +4129,14 @@ export class FortuneTigerEngine {
       }
 
       this.setMarquee(`RESPIN TIGRE DA SORTE (${stepIdx})`);
-      this.sound.playSpinStart();
+      this.sound.playRespinStart();
 
       const prevMask = steps[stepIdx - 1].lockedMask;
       const respinSuspense = shouldTriggerRespinSuspense(prevMask);
       if (respinSuspense) {
         this.startSuspenseEffects();
+      } else {
+        this.sound.startSpinLoop(this.turboMode);
       }
 
       for (let col = 0; col < 3; col++) {
@@ -3381,7 +4167,8 @@ export class FortuneTigerEngine {
       }
 
       this.stopSuspenseTimer();
-      await this.wait(this.turboMode ? 120 : 190);
+      this.sound.stopSpinLoop();
+      await this.waitForColumnsSettled();
       if (this.destroyed) return;
 
       this.applyStickyOverlay(step.matrix, step.lockedMask, step.newlyLockedCells);
@@ -3408,18 +4195,17 @@ export class FortuneTigerEngine {
     this.stickySpritesLayer.removeChildren().forEach((c) => c.destroy());
     this.stickyFramesGfx.clear();
 
-    const startX = this.reelCenterX - this.gridWinW / 2;
-    const startY = this.reelCenterY - this.gridWinH / 2;
+    const startX = Math.round(this.reelCenterX - this.gridWinW / 2);
+    const startY = Math.round(this.reelCenterY - this.gridWinH / 2);
 
     for (let c = 0; c < 3; c++) {
       for (let r = 0; r < 3; r++) {
         if (!lockedMask[c]?.[r]) continue;
         const sym = matrix[c][r];
-        const cx = startX + (c + 0.5) * this.colWidth;
-        const cy = startY + (r + 0.5) * this.rowHeight;
+        const pos = this.getCellCenter(c, r);
 
         const stickySprite = createSymbolNode(sym, this.textures, this.colWidth, this.rowHeight);
-        stickySprite.position.set(cx, cy);
+        stickySprite.position.set(pos.x, pos.y);
         this.stickySpritesLayer.addChild(stickySprite);
 
         this.stickyFramesGfx
@@ -3436,9 +4222,8 @@ export class FortuneTigerEngine {
     }
 
     for (const [nc, nr] of newlyLocked) {
-      const cx = startX + (nc + 0.5) * this.colWidth;
-      const cy = startY + (nr + 0.5) * this.rowHeight;
-      this.spawnSparks(cx, cy, 9, 4.8);
+      const pos = this.getCellCenter(nc, nr);
+      this.spawnSparks(pos.x, pos.y, 9, 4.8);
     }
   }
 
@@ -3447,9 +4232,137 @@ export class FortuneTigerEngine {
     this.stickyFramesGfx.clear();
   }
 
-  private async runHudOnlyRollup(targetCents: number): Promise<void> {
+  private cancelRollupRaf(): void {
+    if (this.rollupRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.rollupRafId);
+    }
+    this.rollupRafId = null;
+  }
+
+  private commitRollupBalanceSync(): void {
+    if (this.pendingWinBalanceCents === null) return;
+    const newBal = this.pendingWinBalanceCents;
+    const winCents = this.rollup.targetCents;
+    this.pendingWinBalanceCents = null;
+    this.setBalanceCents(newBal);
+    this.options.onWinCredited?.(winCents, newBal);
+  }
+
+  private startRollupRaf(): void {
+    this.cancelRollupRaf();
+    this.rollupStartPerfMs = performance.now();
+
+    const step = (now: number) => {
+      if (this.destroyed || !this.rollup.active) {
+        this.rollupRafId = null;
+        return;
+      }
+
+      const elapsed = Math.max(0, now - this.rollupStartPerfMs);
+      this.rollup.elapsedMs = elapsed;
+      const rawProgress = Math.min(1, elapsed / Math.max(1, this.rollup.durationMs));
+      const eased = 1 - Math.pow(1 - rawProgress, 2.2);
+      const nextCents =
+        rawProgress >= 1
+          ? this.rollup.targetCents
+          : Math.min(
+              this.rollup.targetCents,
+              Math.max(this.rollup.currentCents, Math.round(this.rollup.targetCents * eased))
+            );
+
+      this.rollup.currentCents = nextCents;
+      this.updateWinPillDisplay(nextCents);
+
+      if (this.gridWinCalloutContainer.visible) {
+        this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(nextCents), 360);
+        const popScale = 1 + Math.sin(rawProgress * Math.PI) * 0.06;
+        this.gridWinCalloutContainer.scale.set(popScale);
+        if (this.gridWinGlowSprite) {
+          this.gridWinGlowSprite.alpha = 0.48 + Math.sin(this.elapsedTime * 6) * 0.12;
+        }
+      }
+
+      if (elapsed - this.rollup.lastTickSoundMs >= 65) {
+        this.rollup.lastTickSoundMs = elapsed;
+        this.sound.playRollupTick(rawProgress);
+      }
+
+      if (this.winOverlayContainer.visible) {
+        this.setFittedText(this.winAmountText, formatBrlCurrency(nextCents), 390);
+        const liveTier = getWinTier(
+          nextCents,
+          this.rollup.betCents,
+          this.rollup.isFullScreenWin && rawProgress >= 0.85
+        );
+        if (
+          liveTier !== 'NONE' &&
+          liveTier !== 'LDW' &&
+          liveTier !== 'NORMAL' &&
+          liveTier !== this.rollup.currentTier
+        ) {
+          this.rollup.currentTier = liveTier;
+          this.winTierText.text = getWinTierLabel(liveTier);
+          this.winTierText.scale.set(1.24);
+          const tierIdx =
+            liveTier === 'FULL_SCREEN' ? 2 : liveTier === 'MEGA_WIN' ? 1 : 0;
+          this.sound.playTierUp(tierIdx);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 4.5 + tierIdx * 1.5);
+        } else {
+          this.winTierText.scale.x += (1 - this.winTierText.scale.x) * 0.14;
+          this.winTierText.scale.y += (1 - this.winTierText.scale.y) * 0.14;
+        }
+      }
+
+      if (rawProgress >= 1) {
+        this.finishRollupCounting();
+        return;
+      }
+
+      this.rollupRafId = requestAnimationFrame(step);
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      this.rollupRafId = requestAnimationFrame(step);
+    } else {
+      this.finishRollupCounting();
+    }
+  }
+
+  private finishRollupCounting(): void {
+    this.cancelRollupRaf();
+    const target = this.rollup.targetCents;
+    this.rollup.elapsedMs = this.rollup.durationMs;
+    this.rollup.currentCents = target;
+    this.updateWinPillDisplay(target);
+
+    if (this.gridWinCalloutContainer.visible) {
+      this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(target), 360);
+      this.gridWinCalloutContainer.scale.set(1);
+    }
+
+    if (this.winOverlayContainer.visible) {
+      const finalTier = getWinTier(
+        target,
+        this.rollup.betCents,
+        this.rollup.isFullScreenWin
+      );
+      this.winTierText.text = getWinTierLabel(finalTier);
+      this.winTierText.scale.set(1);
+      this.setFittedText(this.winAmountText, formatBrlCurrency(target), 390);
+    }
+
+    // Update bottom HUD balance in exact sync with completion of the count-up
+    this.commitRollupBalanceSync();
+    this.resolveRollupEarly();
+  }
+
+  private async runHudOnlyRollup(
+    targetCents: number,
+    postWinBalanceCents: number
+  ): Promise<void> {
+    this.pendingWinBalanceCents = postWinBalanceCents;
     return new Promise((resolve) => {
-      const durationMs = this.turboMode ? 360 : 720;
+      const durationMs = this.turboMode ? 380 : 760;
       this.rollup = {
         active: true,
         elapsedMs: 0,
@@ -3463,18 +4376,22 @@ export class FortuneTigerEngine {
         coinSpawnAccumMs: 0,
         doneResolver: resolve,
       };
+      this.startRollupRaf();
     });
   }
 
   private async runProgressiveWinOverlay(
     targetCents: number,
     betCents: number,
-    isFullScreenWin: boolean
+    isFullScreenWin: boolean,
+    postWinBalanceCents: number
   ): Promise<void> {
     this.winOverlayContainer.visible = true;
     this.winAmountText.text = formatBrlCurrency(0);
     this.winTierText.text = 'BIG WIN';
-    this.spawnCoinBurstVfx(270, 456, 360);
+    this.winTierText.scale.set(1);
+    this.spawnCoinBurstVfx(this.reelCenterX || 270, this.reelCenterY || 464, 360);
+    this.pendingWinBalanceCents = postWinBalanceCents;
 
     const finalTier = getWinTier(targetCents, betCents, isFullScreenWin);
     const baseDur =
@@ -3483,7 +4400,7 @@ export class FortuneTigerEngine {
         : 1450;
     const durationMs = this.turboMode ? Math.round(baseDur * 0.45) : baseDur;
 
-    return new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       this.rollup = {
         active: true,
         elapsedMs: 0,
@@ -3495,43 +4412,42 @@ export class FortuneTigerEngine {
         lastTickSoundMs: 0,
         currentTier: 'BIG_WIN',
         coinSpawnAccumMs: 0,
-        doneResolver: () => {
-          this.scheduleTimer(() => {
-            if (!this.destroyed) {
-              this.winOverlayContainer.visible = false;
-              this.tigerRig?.setMode('idle');
-            }
-            resolve();
-          }, this.turboMode ? 280 : 620);
-        },
+        doneResolver: resolve,
       };
+      this.startRollupRaf();
     });
+
+    if (this.destroyed || !this.winOverlayContainer.visible) return;
+
+    // Wait for user tap / Spacebar to continue (auto-dismiss quickly only in Auto mode)
+    await new Promise<void>((resolve) => {
+      this.winOverlayDismissResolver = resolve;
+      if (this.autoMode) {
+        this.scheduleTimer(() => {
+          this.dismissWinOverlay();
+        }, this.turboMode ? 450 : 750);
+      }
+    });
+  }
+
+  private dismissWinOverlay(): void {
+    const resolver = this.winOverlayDismissResolver;
+    this.winOverlayDismissResolver = null;
+    if (this.winOverlayContainer.visible) {
+      this.winOverlayContainer.visible = false;
+      this.tigerRig?.setMode('idle');
+    }
+    if (resolver) resolver();
   }
 
   private skipRollup(): void {
     if (!this.rollup.active) return;
     this.sound.playClick();
-    this.rollup.elapsedMs = this.rollup.durationMs;
-    this.rollup.currentCents = this.rollup.targetCents;
-    this.updateWinPillDisplay(this.rollup.targetCents);
-    if (this.gridWinCalloutContainer.visible) {
-      this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(this.rollup.targetCents), 360);
-    }
-
-    if (this.winOverlayContainer.visible) {
-      const finalTier = getWinTier(
-        this.rollup.targetCents,
-        this.rollup.betCents,
-        this.rollup.isFullScreenWin
-      );
-      this.winTierText.text = getWinTierLabel(finalTier);
-      this.winAmountText.text = formatBrlCurrency(this.rollup.targetCents);
-    }
-
-    this.resolveRollupEarly();
+    this.finishRollupCounting();
   }
 
   private resolveRollupEarly(): void {
+    this.cancelRollupRaf();
     const res = this.rollup.doneResolver;
     this.rollup.active = false;
     this.rollup.doneResolver = null;
@@ -3541,9 +4457,6 @@ export class FortuneTigerEngine {
   private drawAnimatedPaylines(t: number): void {
     this.paylinesGfx.clear();
     if (this.activeWinningLines.length === 0) return;
-
-    const startX = this.reelCenterX - this.gridWinW / 2;
-    const startY = this.reelCenterY - this.gridWinH / 2;
 
     // 1. Smoothly pulse winning symbols inside the grid
     const pulseScale = 1.11 + Math.sin(t * 7.2) * 0.035;
@@ -3563,10 +4476,7 @@ export class FortuneTigerEngine {
     // 3. Subtle thin golden-white connection line strictly across the winning row/diagonal inside reels
     const shimmerAlpha = 0.42 + 0.22 * Math.sin(t * 6.5);
     for (const line of this.activeWinningLines) {
-      const pts = PAYLINES[line.lineIndex].map((row, col) => ({
-        x: startX + (col + 0.5) * this.colWidth,
-        y: startY + (row + 0.5) * this.rowHeight,
-      }));
+      const pts = PAYLINES[line.lineIndex].map((row, col) => this.getCellCenter(col, row));
 
       this.paylinesGfx
         .beginPath()
@@ -3604,7 +4514,7 @@ export class FortuneTigerEngine {
       petal.sprite.scale.x =
         petal.baseScaleX * (0.68 + 0.32 * Math.cos(this.elapsedTime * petal.tumbleSpeed + petal.swayPhase));
       if (petal.sprite.y > petal.maxDropY) {
-        petal.sprite.y = -20;
+        petal.sprite.y = this.petalSpawnTopY;
         petal.sprite.x = (petal.sprite.x + 170) % DESIGN_WIDTH;
       }
       if (petal.sprite.x < -20) petal.sprite.x = DESIGN_WIDTH + 16;
@@ -3638,11 +4548,12 @@ export class FortuneTigerEngine {
       ? 0.2 + 0.16 * Math.sin(this.elapsedTime * 12)
       : 0;
 
-    // 3b. Idle dual-color scrolling marquee ribbon (Gold / Aqua-Emerald)
+    // 3b. Idle condensed golden scrolling marquee ribbon
     if (this.marqueeIdleEnabled && this.engineState === 'IDLE' && !this.isSpinning && !this.rollup.active) {
       this.marqueeIdlePhaseMs += deltaMS;
       if (this.marqueeScrollMode) {
         this.marqueeText.x -= 0.082 * deltaMS;
+        this.marqueeStrokeText.x = this.marqueeText.x;
         const exitEdge = 60 - this.marqueeText.width * 0.5;
         if (this.marqueeText.x <= exitEdge) {
           this.marqueeIdleIndex = (this.marqueeIdleIndex + 1) % this.marqueeIdleMessages.length;
@@ -3686,81 +4597,17 @@ export class FortuneTigerEngine {
       this.overlayHaloSprite.rotation += 0.008 * frameFactor;
     }
 
-    // 7. Progressive rollup counter + 65ms ticks + live Tier Up + Coin Rain
-    if (this.rollup.active) {
-      this.rollup.elapsedMs += deltaMS;
-      const rawProgress = Math.min(1, this.rollup.elapsedMs / Math.max(1, this.rollup.durationMs));
-      const eased = 1 - Math.pow(1 - rawProgress, 2.1);
-      const nextCents = Math.round(this.rollup.targetCents * eased);
-      this.rollup.currentCents = nextCents;
-      this.updateWinPillDisplay(nextCents);
-
-      if (this.gridWinCalloutContainer.visible) {
-        this.setFittedText(this.gridWinCalloutValue, formatBrlCurrency(nextCents), 360);
-        const popScale = 1 + Math.sin(rawProgress * Math.PI) * 0.08;
-        this.gridWinCalloutContainer.scale.set(popScale);
-        if (this.gridWinGlowSprite) {
-          this.gridWinGlowSprite.alpha = 0.48 + Math.sin(this.elapsedTime * 6) * 0.12;
-        }
-      }
-
-      if (this.rollup.elapsedMs - this.rollup.lastTickSoundMs >= 65) {
-        this.rollup.lastTickSoundMs = this.rollup.elapsedMs;
-        this.sound.playRollupTick(rawProgress);
-      }
-
-      if (this.winOverlayContainer.visible) {
-        this.winAmountText.text = formatBrlCurrency(nextCents);
-        const liveTier = getWinTier(
-          nextCents,
-          this.rollup.betCents,
-          this.rollup.isFullScreenWin && rawProgress >= 0.85
-        );
-        if (
-          liveTier !== 'NONE' &&
-          liveTier !== 'LDW' &&
-          liveTier !== 'NORMAL' &&
-          liveTier !== this.rollup.currentTier
-        ) {
-          this.rollup.currentTier = liveTier;
-          this.winTierText.text = getWinTierLabel(liveTier);
-          this.winTierText.scale.set(1.25);
-          const tierIdx =
-            liveTier === 'FULL_SCREEN' ? 2 : liveTier === 'MEGA_WIN' ? 1 : 0;
-          this.sound.playTierUp(tierIdx);
-          this.shakeIntensity = Math.max(this.shakeIntensity, 4.5 + tierIdx * 1.5);
-        } else {
-          this.winTierText.scale.x += (1 - this.winTierText.scale.x) * 0.14;
-          this.winTierText.scale.y += (1 - this.winTierText.scale.y) * 0.14;
-        }
-
+    // 7. Coin rain & discreet CTA pulse while BIG WIN overlay / rollup is active (numbers driven by requestAnimationFrame)
+    if (this.winOverlayContainer.visible) {
+      this.winSubHintText.alpha = this.rollup.active
+        ? 0.56
+        : 0.72 + Math.sin(this.elapsedTime * 3.4) * 0.22;
+      if (this.rollup.active) {
         this.rollup.coinSpawnAccumMs += deltaMS;
         while (this.rollup.coinSpawnAccumMs >= 55) {
           this.rollup.coinSpawnAccumMs -= 55;
           this.spawnFallingCoin();
         }
-      }
-
-      if (rawProgress >= 1) {
-        this.updateWinPillDisplay(this.rollup.targetCents);
-        if (this.gridWinCalloutContainer.visible) {
-          this.setFittedText(
-            this.gridWinCalloutValue,
-            formatBrlCurrency(this.rollup.targetCents),
-            360
-          );
-          this.gridWinCalloutContainer.scale.set(1);
-        }
-        if (this.winOverlayContainer.visible) {
-          const finalTier = getWinTier(
-            this.rollup.targetCents,
-            this.rollup.betCents,
-            this.rollup.isFullScreenWin
-          );
-          this.winTierText.text = getWinTierLabel(finalTier);
-          this.winAmountText.text = formatBrlCurrency(this.rollup.targetCents);
-        }
-        this.resolveRollupEarly();
       }
     }
 
@@ -3797,6 +4644,7 @@ export class FortuneTigerEngine {
 
       if (t >= 1 && !orb.impactFired) {
         orb.impactFired = true;
+        this.sound.playWildOrbImpact(this.wildOrbImpactCount++);
         this.spawnSparks(orb.p2.x, orb.p2.y, 12, 5.2);
         this.tigerRig?.triggerWildImpact();
         orb.head.destroy();

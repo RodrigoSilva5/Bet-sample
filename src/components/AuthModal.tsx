@@ -1,6 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { sound } from '../utils/audio';
-import { formatCPFInput, formatPhoneInput, loginAccount, registerAccount } from '../services/authStorage';
+import {
+  formatCPFInput,
+  formatPhoneInput,
+  loginAccount,
+  registerAccount,
+  upsertServerTestAccount,
+} from '../services/authStorage';
+import {
+  fetchTestAccountStatus,
+  loginServerTestAccount,
+  setupServerTestAccount,
+} from '../services/testAccountAuth';
 import { formatBRL } from '../utils/provablyFair';
 import { LedgerTransaction, PlayerState, UserAccount } from '../types/casino';
 
@@ -12,7 +23,7 @@ interface AuthModalProps {
     transactions: LedgerTransaction[];
   };
   onClose: () => void;
-  onSuccess: (account: UserAccount, mode: 'login' | 'register') => void;
+  onSuccess: (account: UserAccount, mode: 'login' | 'register', serverToken?: string) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -25,6 +36,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmittingLogin, setIsSubmittingLogin] = useState(false);
+  const [testSetupAvailable, setTestSetupAvailable] = useState(false);
+  const [showTestSetupForm, setShowTestSetupForm] = useState(false);
+  const [setupLogin, setSetupLogin] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [isSettingUpTest, setIsSettingUpTest] = useState(false);
 
   // Login fields
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -42,6 +59,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (isOpen) {
       setMode(initialMode);
       setErrorMsg(null);
+      setShowTestSetupForm(false);
+      void fetchTestAccountStatus().then((st) => {
+        setTestSetupAvailable(st.ok && st.mode === 'setup_required');
+      });
     }
   }, [isOpen, initialMode]);
 
@@ -51,23 +72,79 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     ? guestSeed.playerState.bonusBalanceCents + guestSeed.playerState.realBalanceCents
     : 5000;
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingLogin) return;
     setErrorMsg(null);
     sound.playClick();
 
-    const result = loginAccount({
+    const localResult = loginAccount({
       identifier: loginIdentifier,
       password: loginPassword,
     });
 
-    if (!result.ok) {
-      setErrorMsg(result.error);
+    if (localResult.ok) {
+      sound.playWin();
+      onSuccess(localResult.account, 'login');
       return;
     }
 
-    sound.playWin();
-    onSuccess(result.account, 'login');
+    if (!loginIdentifier.trim() || !loginPassword.trim()) {
+      setErrorMsg(localResult.error);
+      return;
+    }
+
+    setIsSubmittingLogin(true);
+    try {
+      const serverResult = await loginServerTestAccount({
+        identifier: loginIdentifier,
+        password: loginPassword,
+      });
+
+      if (serverResult.ok) {
+        const persistedAccount = upsertServerTestAccount(serverResult.account);
+        sound.playWin();
+        onSuccess(persistedAccount, 'login', serverResult.token);
+        return;
+      }
+
+      if (serverResult.errorCode === 'SETUP_REQUIRED') {
+        setErrorMsg(localResult.error);
+      } else {
+        setErrorMsg(serverResult.error || localResult.error);
+      }
+    } finally {
+      setIsSubmittingLogin(false);
+    }
+  };
+
+  const handleSetupTestAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSettingUpTest) return;
+    setErrorMsg(null);
+    sound.playClick();
+    setIsSettingUpTest(true);
+    try {
+      const res = await setupServerTestAccount({
+        login: setupLogin,
+        password: setupPassword,
+      });
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        if (res.errorCode === 'ALREADY_CONFIGURED') {
+          setTestSetupAvailable(false);
+          setShowTestSetupForm(false);
+        }
+        return;
+      }
+      const persistedAccount = upsertServerTestAccount(res.account);
+      setTestSetupAvailable(false);
+      setShowTestSetupForm(false);
+      sound.playWin();
+      onSuccess(persistedAccount, 'login', res.token);
+    } finally {
+      setIsSettingUpTest(false);
+    }
   };
 
   const handleRegisterSubmit = (e: React.FormEvent) => {
@@ -237,10 +314,61 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="mt-1 w-full h-12 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[14px] font-bold shadow-[0_6px_20px_rgba(225,29,72,0.4)] active:scale-95 transition-transform cursor-pointer"
+              disabled={isSubmittingLogin}
+              className="mt-1 w-full h-12 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[14px] font-bold shadow-[0_6px_20px_rgba(225,29,72,0.4)] active:scale-95 transition-transform cursor-pointer disabled:opacity-60"
             >
-              Entrar na Conta
+              {isSubmittingLogin ? 'Validando Acesso...' : 'Entrar na Conta'}
             </button>
+
+            {testSetupAvailable && (
+              <div className="pt-1 border-t border-outline-variant/50 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setShowTestSetupForm((prev) => !prev);
+                    setErrorMsg(null);
+                  }}
+                  className="text-[11px] font-space text-secondary hover:underline text-center cursor-pointer"
+                >
+                  {showTestSetupForm
+                    ? 'Ocultar configuração inicial da conta de teste'
+                    : 'Configurar conta de teste (R$ 10.000,00) no servidor'}
+                </button>
+
+                {showTestSetupForm && (
+                  <div className="p-3 rounded-xl bg-surface-container-lowest/90 border border-secondary/35 flex flex-col gap-2">
+                    <span className="font-space text-[11px] text-on-surface-variant leading-snug">
+                      Defina o login e senha inicial para a conta de teste com saldo de R$ 10.000,00 (recomendado definir via variáveis de ambiente em produção):
+                    </span>
+                    <input
+                      type="text"
+                      value={setupLogin}
+                      onChange={(e) => setSetupLogin(e.target.value)}
+                      placeholder="Login ou e-mail da conta teste"
+                      className="w-full h-10 px-3 rounded-lg bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      value={setupPassword}
+                      onChange={(e) => setSetupPassword(e.target.value)}
+                      placeholder="Senha (mín. 6 caracteres)"
+                      className="w-full h-10 px-3 rounded-lg bg-surface-container text-on-surface font-space text-[12px] border border-outline-variant focus:border-secondary focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSettingUpTest}
+                      onClick={(e) => {
+                        void handleSetupTestAccountSubmit(e);
+                      }}
+                      className="w-full h-10 rounded-lg bg-secondary-container text-surface-container-lowest font-space text-[12px] font-bold uppercase tracking-wide cursor-pointer disabled:opacity-60"
+                    >
+                      {isSettingUpTest ? 'Configurando...' : 'Ativar Conta Teste (R$ 10.000,00)'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </form>
         ) : (
           /* REGISTER FORM */

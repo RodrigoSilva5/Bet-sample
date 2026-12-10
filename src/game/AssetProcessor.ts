@@ -1988,13 +1988,61 @@ export async function processSymbolSpriteSheet2x4(
 
     const cw = Math.max(1, maxX - minX + 1);
     const ch = Math.max(1, maxY - minY + 1);
+    const symPad = 10;
+    const outW = cw + symPad * 2;
+    const outH = ch + symPad * 2;
+
+    // 1. Saturated, high-contrast base pass centered with symmetric shadow padding
+    const baseCanvas = document.createElement('canvas');
+    baseCanvas.width = outW;
+    baseCanvas.height = outH;
+    const baseCtx = baseCanvas.getContext('2d');
+    if (baseCtx) {
+      if ('filter' in baseCtx) {
+        baseCtx.filter = 'saturate(1.15) contrast(1.06) brightness(1.02)';
+      }
+      baseCtx.drawImage(canvas, minX, minY, cw, ch, symPad, symPad, cw, ch);
+      if ('filter' in baseCtx) {
+        baseCtx.filter = 'none';
+      }
+    }
+
+    // 2. Subtle warm top-left rim light pass along symbol silhouettes
+    const rimCanvas = document.createElement('canvas');
+    rimCanvas.width = outW;
+    rimCanvas.height = outH;
+    const rimCtx = rimCanvas.getContext('2d');
+    if (rimCtx) {
+      rimCtx.drawImage(baseCanvas, 0, 0);
+      rimCtx.globalCompositeOperation = 'source-in';
+      rimCtx.fillStyle = 'rgba(255, 244, 198, 0.9)';
+      rimCtx.fillRect(0, 0, outW, outH);
+      rimCtx.globalCompositeOperation = 'destination-out';
+      rimCtx.drawImage(baseCanvas, 1.8, 2.2);
+      rimCtx.globalCompositeOperation = 'source-over';
+    }
+
+    // 3. Final composite with grounded 3D contour drop shadow + warm specular rim
     const out = document.createElement('canvas');
-    out.width = cw;
-    out.height = ch;
+    out.width = outW;
+    out.height = outH;
     const outCtx = out.getContext('2d');
     if (outCtx) {
-      outCtx.drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
+      outCtx.save();
+      outCtx.shadowColor = 'rgba(36, 10, 2, 0.42)';
+      outCtx.shadowBlur = 7;
+      outCtx.shadowOffsetX = 2;
+      outCtx.shadowOffsetY = 5;
+      outCtx.drawImage(baseCanvas, 0, 0);
+      outCtx.restore();
+
+      outCtx.save();
+      outCtx.globalCompositeOperation = 'lighter';
+      outCtx.globalAlpha = 0.28;
+      outCtx.drawImage(rimCanvas, 0, 0);
+      outCtx.restore();
     }
+
     const key = SYMBOL_SHEET_2X4_KEYS[idx];
     cachedCanvases[key] = out;
     textures[key] = textureFromCanvas(out);

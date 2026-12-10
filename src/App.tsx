@@ -193,6 +193,7 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [analyticsModalOpen, setAnalyticsModalOpen] = useState<boolean>(false);
   const [auditToken, setAuditToken] = useState<string | null>(null);
+  const [_testAccountToken, setTestAccountToken] = useState<string | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -220,10 +221,11 @@ export default function App() {
     setAuthModalOpen(true);
   };
 
-  const handleAuthSuccess = (account: UserAccount, mode: 'login' | 'register') => {
+  const handleAuthSuccess = (account: UserAccount, mode: 'login' | 'register', serverToken?: string) => {
     setCurrentAccount(account);
     setPlayer(account.playerState);
     setTransactions(account.transactions);
+    setTestAccountToken(serverToken || null);
     setAuthModalOpen(false);
 
     showToast({
@@ -246,6 +248,7 @@ export default function App() {
 
   const handleLogout = () => {
     logoutAccount();
+    setTestAccountToken(null);
     setCurrentAccount(null);
     const guestState = getGuestTrialState();
     setPlayer(guestState.player);
@@ -738,7 +741,11 @@ export default function App() {
     (activeTab === 'home' && !activeGame) || activeTab === 'wallet' || activeTab === 'live';
 
   return (
-    <div className="min-h-screen text-on-surface flex flex-col font-space text-[14px] antialiased selection:bg-primary-container selection:text-on-primary relative">
+    <div
+      className={`${
+        isSlotView ? 'h-dvh overflow-hidden overscroll-none' : 'min-h-screen'
+      } w-full text-on-surface flex flex-col font-space text-[14px] antialiased selection:bg-primary-container selection:text-on-primary relative`}
+    >
       {/* Toast Notification Container */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} compactTop={isSlotView} />
 
@@ -763,7 +770,7 @@ export default function App() {
       {/* Main Content Area */}
       <main
         className={`flex flex-col relative w-full ${
-          isSlotView ? 'h-dvh overflow-hidden bg-[#140204]' : 'pt-14 min-h-screen'
+          isSlotView ? 'h-dvh w-full overflow-hidden overscroll-none bg-[#140204]' : 'pt-14 min-h-screen'
         }`}
       >
         <div
@@ -771,7 +778,7 @@ export default function App() {
             isWideView
               ? 'max-w-6xl px-4'
               : isSlotView
-                ? 'w-full h-dvh flex-1 min-h-0'
+                ? 'w-full h-dvh flex-1 min-h-0 overflow-hidden'
                 : 'max-w-md'
           } mx-auto w-full flex flex-col`}
         >

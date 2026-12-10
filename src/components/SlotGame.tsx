@@ -186,10 +186,10 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
   return (
     <section
-      className="relative w-full h-dvh flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_30%,#4a040b_0%,#180205_65%,#0d0103_100%)]"
+      className="relative w-full h-dvh flex items-center justify-center overflow-hidden overscroll-none select-none touch-manipulation bg-[radial-gradient(circle_at_50%_30%,#4a040b_0%,#180205_65%,#0d0103_100%)]"
       aria-label="Palco de jogo Fortune Tiger em PixiJS"
     >
-      <div className="relative w-full max-w-[430px] h-dvh max-h-dvh aspect-[9/16] mx-auto overflow-hidden shadow-[0_0_70px_rgba(0,0,0,0.88)] bg-[#220206]">
+      <div className="relative w-full sm:w-auto sm:max-w-[460px] h-dvh max-h-dvh sm:aspect-[9/16] mx-auto overflow-hidden sm:shadow-[0_0_70px_rgba(0,0,0,0.88)] bg-[#220206]">
         <div ref={hostRef} className="w-full h-full" />
 
         {status === 'loading' && (

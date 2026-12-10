@@ -15,61 +15,97 @@
   from = "/api/pix/create"
   to = "/.netlify/functions/pix-create"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/panterapay/transactions"
   to = "/.netlify/functions/pix-create"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/pix/status"
   to = "/.netlify/functions/pix-status"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/panterapay/status"
   to = "/.netlify/functions/pix-status"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/webhooks/panterapay"
   to = "/.netlify/functions/panterapay-webhook"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/webhooks/PanteraPay"
   to = "/.netlify/functions/panterapay-webhook"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/pix/health"
   to = "/.netlify/functions/pix-health"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/slots/fortune-tiger/spin"
   to = "/.netlify/functions/fortune-tiger-spin"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/audit/status"
   to = "/.netlify/functions/audit-auth?action=status"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/audit/setup"
   to = "/.netlify/functions/audit-auth?action=setup"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/audit/verify"
   to = "/.netlify/functions/audit-auth?action=verify"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/audit/session"
   to = "/.netlify/functions/audit-auth?action=session"
   status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/auth/test-account/status"
+  to = "/.netlify/functions/test-account-login?action=status"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/auth/test-account/setup"
+  to = "/.netlify/functions/test-account-login?action=setup"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/auth/test-account/login"
+  to = "/.netlify/functions/test-account-login?action=login"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/auth/test-account/session"
+  to = "/.netlify/functions/test-account-login?action=session"
+  status = 200
+  force = true
 
 # Redirecionamento SPA: Permite que qualquer rota do app seja processada pelo index.html sem erro 404
 [[redirects]]
