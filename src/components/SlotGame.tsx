@@ -30,6 +30,9 @@ export const SlotGame: React.FC<SlotGameProps> = ({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<FortuneTigerEngine | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadProgress, setLoadProgress] = useState<number>(0);
+  const [errorKind, setErrorKind] = useState<'network' | 'renderer'>('renderer');
+  const [retryNonce, setRetryNonce] = useState<number>(0);
 
   // Keep latest callbacks & player state accessible inside PixiJS without re-initializing WebGL
   const balanceRef = useRef<number>(player.realBalanceCents);
@@ -62,6 +65,8 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
     let cancelled = false;
     setStatus('loading');
+    setLoadProgress(0);
+    setErrorKind('renderer');
 
     const engine = new FortuneTigerEngine(host, {
       initialBalanceCents: balanceRef.current,
@@ -79,6 +84,11 @@ export const SlotGame: React.FC<SlotGameProps> = ({
           lockedBalanceCents: 0,
           hasFirstDeposit: false,
         },
+      onLoadProgress: (pct) => {
+        if (!cancelled) {
+          setLoadProgress(pct);
+        }
+      },
       onSpinCompleted: (response) => {
         spinCompletedRef.current?.(response);
       },
@@ -115,26 +125,41 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
     engineRef.current = engine;
 
+    const watchdogId = window.setTimeout(() => {
+      if (!cancelled) {
+        cancelled = true;
+        engineRef.current = null;
+        engine.destroy();
+        setErrorKind('network');
+        setStatus('error');
+      }
+    }, 22000);
+
     engine
       .init()
       .then(() => {
+        window.clearTimeout(watchdogId);
         if (!cancelled) {
           setStatus('ready');
           engine.setBalanceCents(balanceRef.current);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        window.clearTimeout(watchdogId);
         if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '';
+          setErrorKind(msg.startsWith('ASSET_LOAD:') ? 'network' : 'renderer');
           setStatus('error');
         }
       });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(watchdogId);
       engineRef.current = null;
       engine.destroy();
     };
-  }, []);
+  }, [retryNonce]);
 
   // Synchronize external wallet changes (PIX deposits, mission claims, etc.) into the PixiJS HUD
   useEffect(() => {
@@ -155,23 +180,52 @@ export const SlotGame: React.FC<SlotGameProps> = ({
         <div ref={hostRef} className="w-full h-full" />
 
         {status === 'loading' && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#220206] text-[#ffd55a]">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#220206] text-[#ffd55a] px-8">
             <div className="w-10 h-10 rounded-full border-2 border-[#ffd55a]/30 border-t-[#ffd55a] animate-spin" />
             <p
-              className="text-base sm:text-lg font-bold tracking-wide"
+              className="text-base sm:text-lg font-bold tracking-wide text-center"
               style={{ fontFamily: 'Cinzel, serif' }}
             >
               Carregando Fortune Tiger...
             </p>
+            <div className="w-44 h-1.5 rounded-full bg-[#4a0b12] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#ffd55a] transition-all duration-200"
+                style={{ width: `${Math.max(8, loadProgress)}%` }}
+              />
+            </div>
+            <span className="text-xs font-semibold text-[#fde68a]/80">
+              {loadProgress}%
+            </span>
           </div>
         )}
 
         {status === 'error' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#220206] px-6 text-center text-[#fff2d6] gap-3">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#220206] px-6 text-center text-[#fff2d6] gap-4">
             <span className="material-symbols-outlined text-[40px] text-primary">warning</span>
             <p className="text-sm sm:text-base font-semibold max-w-sm">
-              Não foi possível inicializar o renderizador WebGL neste navegador.
+              {errorKind === 'network'
+                ? 'O carregamento demorou mais que o esperado. Verifique sua conexão e tente novamente.'
+                : 'Não foi possível inicializar o renderizador gráfico neste navegador.'}
             </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="px-5 h-11 rounded-xl bg-[#f59e0b] text-[#1a0305] font-bold text-sm cursor-pointer active:scale-95 transition-transform"
+              >
+                Tentar Novamente
+              </button>
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="px-4 h-11 rounded-xl bg-[#450a12] border border-[#ffd55a]/40 text-[#fde68a] font-semibold text-sm cursor-pointer active:scale-95 transition-transform"
+                >
+                  Voltar
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

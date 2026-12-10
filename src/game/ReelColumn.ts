@@ -49,9 +49,9 @@ export function createSymbolNode(
 
   const w = Math.max(1, tex.width || 256);
   const h = Math.max(1, tex.height || 256);
-  // Fit cleanly within both column width and row height (~90%x92%) so symbols look full and lush
-  const maxW = colWidth * (symbolId === 'WILD' || symbolId === 'MYSTERY_CARD' ? 0.89 : 0.91);
-  const maxH = rowHeight * (symbolId === 'WILD' || symbolId === 'MYSTERY_CARD' ? 0.91 : 0.93);
+  // Fit cleanly within both column width and row height (~94%x95%) so symbols fill compact cells richly
+  const maxW = colWidth * (symbolId === 'WILD' || symbolId === 'MYSTERY_CARD' ? 0.92 : 0.94);
+  const maxH = rowHeight * (symbolId === 'WILD' || symbolId === 'MYSTERY_CARD' ? 0.93 : 0.96);
   const scale = Math.min(maxW / w, maxH / h);
   const shadowW = w * scale;
   const shadowH = h * scale;

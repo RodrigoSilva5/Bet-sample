@@ -30,12 +30,14 @@ interface IdleSubPhase {
 
 export class TigerSkeletonRig extends Container {
   public readonly auraSprite: Sprite;
+  public readonly tailSprite: Sprite;
   public readonly sprite: Sprite;
   private readonly crossfadeSprite: Sprite;
   private readonly envelopeSprite: Sprite;
   private readonly envelopeGlowSprite: Sprite;
 
   private readonly auraTexture: Texture;
+  private readonly tailTexture: Texture;
   private readonly frames: TigerFrameSet;
   private readonly baseScale: number;
 
@@ -60,10 +62,11 @@ export class TigerSkeletonRig extends Container {
 
   private readonly baseX: number;
   private readonly baseY: number;
+  private readonly tailBaseRot = -0.04;
   private readonly envBaseX: number;
   private readonly envBaseY: number;
   private readonly envBaseScale: number;
-  private readonly envBaseTilt = -0.3; // ~ -17.2 deg matching reference video posture
+  private readonly envBaseTilt = -0.25; // ~ -14.3 deg aligned to raised palm thumb & index finger
 
   // Action cadences (~11-12 FPS for crisp Tease/Win/3D spin)
   private readonly bodyActionStepMs = 90;
@@ -135,11 +138,11 @@ export class TigerSkeletonRig extends Container {
     const pawLocalX = (this.frames.envelopeNorm.x - 0.5) * w;
     const pawLocalY = (this.frames.envelopeNorm.y - waistY) * h;
 
-    // Elevated floating position (~30% larger & shifted leftward above the raised palm, matching reference)
-    this.envBaseX = pawLocalX - 67;
-    this.envBaseY = pawLocalY - 124;
+    // Fingertip-aligned position on the raised right paw (thumb & index finger) matching original reference
+    this.envBaseX = pawLocalX - 24;
+    this.envBaseY = pawLocalY - 58;
     const envRawH = Math.max(1, this.frames.envelopeHeight || this.frames.envelopeFrames[0]?.height || 220);
-    this.envBaseScale = 116 / envRawH;
+    this.envBaseScale = 104 / envRawH;
 
     // Warm golden rim-light radial aura behind the mascot
     this.auraTexture = this.createRadialAuraTexture(320);
@@ -150,6 +153,16 @@ export class TigerSkeletonRig extends Container {
     this.auraSprite.scale.set(1.85);
     this.auraSprite.alpha = 0.24;
     this.addChild(this.auraSprite);
+
+    // Animated 3D-shaded striped Tiger tail tucked behind right hip inside the archway
+    this.tailTexture = this.createTigerTailTexture();
+    this.tailSprite = new Sprite(this.tailTexture);
+    this.tailSprite.anchor.set(0.14, 0.88);
+    this.tailSprite.position.set(w * 0.27, -h * 0.04);
+    const tailScale = (h * 0.46) / 190;
+    this.tailSprite.scale.set(tailScale);
+    this.tailSprite.rotation = this.tailBaseRot;
+    this.addChild(this.tailSprite);
 
     // Waist-locked Tiger body sprite seated directly on top of the gold cornice bar
     const baseIdleTex = this.frames.idle[0] ?? Texture.EMPTY;
@@ -200,6 +213,88 @@ export class TigerSkeletonRig extends Container {
       grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
+    }
+    return Texture.from(canvas);
+  }
+
+  private createTigerTailTexture(): Texture {
+    const w = 160;
+    const h = 190;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Base S/J-curved tail body from lower-left hip anchor up into right archway space
+      const traceTailPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(16, 168);
+        ctx.bezierCurveTo(68, 174, 128, 146, 134, 84);
+        ctx.bezierCurveTo(138, 46, 114, 24, 92, 34);
+        ctx.bezierCurveTo(72, 42, 74, 66, 92, 72);
+        ctx.bezierCurveTo(100, 74, 100, 92, 92, 108);
+        ctx.bezierCurveTo(78, 132, 42, 138, 18, 134);
+        ctx.closePath();
+      };
+
+      // Warm golden-orange fur gradient matching Tiger coat
+      traceTailPath();
+      const furGrad = ctx.createLinearGradient(16, 170, 134, 32);
+      furGrad.addColorStop(0, '#c2540a');
+      furGrad.addColorStop(0.35, '#f59e0b');
+      furGrad.addColorStop(0.72, '#fbbf24');
+      furGrad.addColorStop(1, '#d97706');
+      ctx.fillStyle = furGrad;
+      ctx.fill();
+
+      // Clip interior shading & stripes to exact tail silhouette
+      ctx.save();
+      traceTailPath();
+      ctx.clip();
+
+      // Subtle dark underside shadow for 3D cylindrical volume
+      const shadowGrad = ctx.createRadialGradient(84, 118, 18, 92, 128, 95);
+      shadowGrad.addColorStop(0, 'rgba(92, 28, 6, 0)');
+      shadowGrad.addColorStop(0.7, 'rgba(92, 28, 6, 0.28)');
+      shadowGrad.addColorStop(1, 'rgba(66, 18, 4, 0.56)');
+      ctx.fillStyle = shadowGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Soft warm cream rim highlight along upper outer crest
+      ctx.strokeStyle = 'rgba(254, 243, 199, 0.55)';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(40, 158);
+      ctx.bezierCurveTo(90, 152, 128, 124, 127, 74);
+      ctx.stroke();
+
+      // Dark espresso tiger stripes wrapping around the curve
+      ctx.fillStyle = '#3b1506';
+      const stripes: Array<{ cx: number; cy: number; rx: number; ry: number; rot: number }> = [
+        { cx: 56, cy: 148, rx: 6, ry: 20, rot: -0.25 },
+        { cx: 88, cy: 135, rx: 6.5, ry: 20, rot: -0.58 },
+        { cx: 112, cy: 112, rx: 6.5, ry: 21, rot: -1.05 },
+        { cx: 117, cy: 82, rx: 6, ry: 19, rot: -1.52 },
+        { cx: 100, cy: 50, rx: 18, ry: 18, rot: 0 },
+      ];
+      for (const st of stripes) {
+        ctx.save();
+        ctx.translate(st.cx, st.cy);
+        ctx.rotate(st.rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      // Crisp warm subtle outline so tail separates cleanly against red arch & sky
+      traceTailPath();
+      ctx.strokeStyle = 'rgba(104, 34, 6, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
     return Texture.from(canvas);
   }
@@ -457,9 +552,9 @@ export class TigerSkeletonRig extends Container {
   private updateEnvelope(deltaMS: number, t: number): void {
     if (!this.envelopeSprite.visible) return;
 
-    // Calm slow levitation hover & gentle tilt well above raised open palm
-    const bobOffset = Math.sin(t * 1.65) * 2.8;
-    const tiltSway = Math.sin(t * 1.25) * 0.024;
+    // Gentle hover right against the raised paw fingertips (thumb & index)
+    const bobOffset = Math.sin(t * 1.65) * 2.0;
+    const tiltSway = Math.sin(t * 1.25) * 0.018;
     const ex = this.envBaseX;
     const ey = this.envBaseY + bobOffset;
     this.envelopeSprite.position.set(ex, ey);
@@ -537,13 +632,28 @@ export class TigerSkeletonRig extends Container {
     this.updateBody(deltaMS, t);
     this.updateEnvelope(deltaMS, t);
 
-    // Subtle ambient golden aura modulation (intensifies cleanly during Tease and Win)
+    // Subtle ambient golden aura modulation & organic striped tail sway
     const isHot =
       this.bodyState === 'TEASE' ||
       this.bodyState === 'WIN' ||
       this.mode === 'tease' ||
       this.mode === 'win' ||
       this.mode === 'bonus10x';
+
+    const tailTargetSpeed =
+      this.bodyState === 'WIN' || this.mode === 'win' || this.mode === 'bonus10x'
+        ? 7.8
+        : this.bodyState === 'TEASE' || this.mode === 'tease'
+          ? 5.6
+          : 2.51; // synced to ~2.5s calm breath cycle
+    const tailAmp =
+      this.bodyState === 'WIN' || this.mode === 'win' || this.mode === 'bonus10x'
+        ? 0.14
+        : this.bodyState === 'TEASE' || this.mode === 'tease'
+          ? 0.095
+          : 0.055;
+    this.tailSprite.rotation = this.tailBaseRot + Math.sin(t * tailTargetSpeed) * tailAmp;
+
     const targetAuraAlpha =
       this.mode === 'bonus10x'
         ? 0.68
@@ -573,6 +683,7 @@ export class TigerSkeletonRig extends Container {
 
   public override destroy(): void {
     this.auraTexture.destroy(true);
+    this.tailTexture.destroy(true);
     super.destroy({ children: true });
   }
 }

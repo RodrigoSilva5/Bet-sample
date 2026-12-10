@@ -1,4 +1,4 @@
-import { Assets, Texture } from 'pixi.js';
+import { CanvasSource, Texture } from 'pixi.js';
 
 export type AssetProcessMode =
   | 'symbol'
@@ -13,6 +13,9 @@ export type AssetProcessMode =
   | 'templeArchFrame'
   | 'pagodaArch'
   | 'gridFrame'
+  | 'gradesColunasFrame'
+  | 'spinArrows'
+  | 'crimsonFooterPanelOnly'
   | 'raw'
   | 'winHalo'
   | 'coinBurst';
@@ -21,6 +24,8 @@ export interface ProcessedAssetResult {
   texture: Texture;
   /** Normalized (0..1) transparent inner window bounds for gridFrame */
   innerRect?: { x: number; y: number; w: number; h: number };
+  /** Normalized (0..1) vertical center of the integrated bottom red banner bar */
+  bannerCenterYRatio?: number;
 }
 
 export interface TigerSpriteSequenceResult {
@@ -48,34 +53,179 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+const MAX_CONCURRENT_IMAGE_FETCHES = 4;
+const IMAGE_FETCH_TIMEOUT_MS = 9000;
+let activeImageFetches = 0;
+const fetchWaiters: Array<() => void> = [];
+
+async function withFetchSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeImageFetches >= MAX_CONCURRENT_IMAGE_FETCHES) {
+    await new Promise<void>((resolve) => fetchWaiters.push(resolve));
+  }
+  activeImageFetches++;
+  try {
+    return await task();
+  } finally {
+    activeImageFetches--;
+    const next = fetchWaiters.shift();
+    if (next) next();
+  }
+}
+
+interface CachedSingleCanvasResult {
+  canvas: HTMLCanvasElement;
+  innerRect?: { x: number; y: number; w: number; h: number };
+  bannerCenterYRatio?: number;
+}
+
+interface CachedTigerSequence {
+  canvases: HTMLCanvasElement[];
+  width: number;
+  height: number;
+  waistYRatio: number;
+  envelopeNorm: { x: number; y: number };
+}
+
+interface CachedEnvelopeSequence {
+  canvases: HTMLCanvasElement[];
+  width: number;
+  height: number;
+}
+
+const singleAssetCache = new Map<string, CachedSingleCanvasResult>();
+const symbolSheetCache = new Map<string, Record<SymbolSheetAssetKey, HTMLCanvasElement>>();
+const tigerSequenceCache = new Map<string, CachedTigerSequence>();
+const envelopeSequenceCache = new Map<string, CachedEnvelopeSequence>();
+const atlasComponentsCache = new Map<string, HTMLCanvasElement[]>();
+
+function textureFromCanvas(canvas: HTMLCanvasElement): Texture {
+  return new Texture({
+    source: new CanvasSource({ resource: canvas }),
+  });
+}
+
+function isExternalUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url) && typeof window !== 'undefined' && !url.startsWith(window.location.origin);
+}
+
+async function decodeImageToCanvas(url: string, timeoutMs = IMAGE_FETCH_TIMEOUT_MS): Promise<HTMLCanvasElement> {
+  return withFetchSlot(async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = window.setTimeout(() => controller?.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        signal: controller?.signal,
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} loading image: ${url}`);
+      }
+      const blob = await response.blob();
+
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            throw new Error('Could not initialize 2D canvas context for asset processing.');
+          }
+          ctx.drawImage(bitmap, 0, 0);
+          return canvas;
+        } finally {
+          bitmap.close();
+        }
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error(`Failed to decode image: ${url}`));
+          img.src = objectUrl;
+        });
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          throw new Error('Could not initialize 2D canvas context for asset processing.');
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas;
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch (fetchErr) {
+      // Fallback to timed Image() load if fetch fails (e.g. non-CORS edge case)
+      const img = new Image();
+      if (isExternalUrl(url)) {
+        img.crossOrigin = 'anonymous';
+      }
+      await new Promise<void>((resolve, reject) => {
+        const imgTimer = window.setTimeout(
+          () => reject(fetchErr instanceof Error ? fetchErr : new Error(`Timeout loading image: ${url}`)),
+          timeoutMs
+        );
+        img.onload = () => {
+          window.clearTimeout(imgTimer);
+          resolve();
+        };
+        img.onerror = () => {
+          window.clearTimeout(imgTimer);
+          reject(new Error(`Failed to load image: ${url}`));
+        };
+        img.src = url;
+      });
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        throw new Error('Could not initialize 2D canvas context for asset processing.');
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      return canvas;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  });
+}
+
 /**
- * Loads an image URL and returns a freshly drawn 2D canvas + ImageData.
+ * Loads an image URL with bounded concurrency, timeout + 1 retry, and returns a 2D canvas + ImageData.
  */
 async function loadImageData(url: string): Promise<{
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   imageData: ImageData;
 }> {
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
-    img.src = url;
-  });
-
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) {
-    throw new Error('Could not initialize 2D canvas context for asset processing.');
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const canvas = await decodeImageToCanvas(url, IMAGE_FETCH_TIMEOUT_MS);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        throw new Error('Could not initialize 2D canvas context for asset processing.');
+      }
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return { canvas, ctx, imageData };
+    } catch (err) {
+      lastError = err;
+      if (attempt === 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+      }
+    }
   }
-  ctx.drawImage(img, 0, 0, w, h);
-  const imageData = ctx.getImageData(0, 0, w, h);
-  return { canvas, ctx, imageData };
+  throw lastError instanceof Error ? lastError : new Error(`Failed to load image: ${url}`);
 }
 
 /**
@@ -418,23 +568,203 @@ export async function processGameAssetTexture(
   url: string,
   mode: AssetProcessMode
 ): Promise<ProcessedAssetResult> {
+  const cacheKey = `${url}::${mode}`;
+  const cached = singleAssetCache.get(cacheKey);
+  if (cached) {
+    return {
+      texture: textureFromCanvas(cached.canvas),
+      innerRect: cached.innerRect,
+      bannerCenterYRatio: cached.bannerCenterYRatio,
+    };
+  }
+
+  const cacheAndReturn = (
+    outCanvas: HTMLCanvasElement,
+    innerRect?: { x: number; y: number; w: number; h: number },
+    bannerCenterYRatio?: number
+  ): ProcessedAssetResult => {
+    singleAssetCache.set(cacheKey, {
+      canvas: outCanvas,
+      innerRect,
+      bannerCenterYRatio,
+    });
+    return {
+      texture: textureFromCanvas(outCanvas),
+      innerRect,
+      bannerCenterYRatio,
+    };
+  };
+
+  const { canvas, ctx, imageData } = await loadImageData(url);
   try {
-    const { canvas, ctx, imageData } = await loadImageData(url);
     const { data, width: w, height: h } = imageData;
     const total = w * h;
 
     if (mode === 'raw') {
-      return { texture: Texture.from(canvas) };
+      return cacheAndReturn(canvas);
+    }
+
+    if (mode === 'crimsonFooterPanelOnly') {
+      // Slice off the top 23.5% redundant red banner bar from crimson_footer_ui so grades_colunas' integrated banner sits directly above the clean burgundy control deck
+      const startY = Math.floor(h * 0.235);
+      const outH = Math.max(1, h - startY);
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = outH;
+      const outCtx = out.getContext('2d');
+      if (outCtx) {
+        outCtx.drawImage(canvas, 0, startY, w, outH, 0, 0, w, outH);
+      }
+      return cacheAndReturn(out);
+    }
+
+    if (mode === 'spinArrows') {
+      const hasNativeAlpha = data[3] < 20 && data[(w - 1) * 4 + 3] < 20;
+      if (!hasNativeAlpha) {
+        const seeds = getBorderSeeds(w, h);
+        seeds.push(
+          [Math.floor(w * 0.5), Math.floor(h * 0.5)],
+          [Math.floor(w * 0.5), Math.floor(h * 0.25)],
+          [Math.floor(w * 0.5), Math.floor(h * 0.75)]
+        );
+        floodFillBackground(
+          data,
+          w,
+          h,
+          (r, g, b) => {
+            const minC = Math.min(r, g, b);
+            const chroma = Math.max(r, g, b) - minC;
+            return minC >= 228 && chroma <= 24;
+          },
+          seeds,
+          208,
+          28
+        );
+      }
+
+      // Discard the outer thin reference circle (r > 0.325 * minDim) leaving only the twin curved 3D swirl arrows centered at (w/2, h/2)
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const maxArrowR = Math.min(w, h) * 0.325;
+      let maxHalf = 16;
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          const off = (rowOff + x) * 4;
+          if (data[off + 3] <= 12) continue;
+          const dx = x - cx;
+          const dy = y - cy;
+          if (Math.hypot(dx, dy) > maxArrowR) {
+            data[off + 3] = 0;
+          } else if (data[off + 3] > 20) {
+            maxHalf = Math.max(maxHalf, Math.ceil(Math.abs(dx)), Math.ceil(Math.abs(dy)));
+          }
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+
+      const halfBox = Math.min(Math.floor(Math.min(w, h) * 0.5), maxHalf + 4);
+      const sx = Math.max(0, Math.round(cx - halfBox));
+      const sy = Math.max(0, Math.round(cy - halfBox));
+      const side = Math.max(1, Math.min(w - sx, h - sy, halfBox * 2));
+      const out = document.createElement('canvas');
+      out.width = side;
+      out.height = side;
+      const outCtx = out.getContext('2d');
+      if (outCtx) {
+        outCtx.drawImage(canvas, sx, sy, side, side, 0, 0, side, side);
+      }
+      return cacheAndReturn(out);
+    }
+
+    if (mode === 'gradesColunasFrame') {
+      const hasNativeAlpha =
+        data[3] < 20 &&
+        data[(w - 1) * 4 + 3] < 20 &&
+        data[(Math.floor(h * 0.45) * w + Math.floor(w * 0.5)) * 4 + 3] < 20;
+
+      if (!hasNativeAlpha) {
+        const seeds = getBorderSeeds(w, h);
+        for (const colFrac of [0.24, 0.5, 0.76]) {
+          for (const rowFrac of [0.38, 0.46, 0.54]) {
+            seeds.push([Math.floor(w * colFrac), Math.floor(h * rowFrac)]);
+          }
+        }
+        floodFillBackground(
+          data,
+          w,
+          h,
+          (r, g, b) => {
+            const minC = Math.min(r, g, b);
+            const chroma = Math.max(r, g, b) - minC;
+            return minC >= 224 && chroma <= 26;
+          },
+          seeds,
+          196,
+          32
+        );
+        removeSmallOpaqueIslands(data, w, h, 100);
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 0);
+      const cw = cropped.canvas.width;
+      const ch = cropped.canvas.height;
+      const croppedCtx = cropped.canvas.getContext('2d');
+      const cData = croppedCtx
+        ? croppedCtx.getImageData(0, 0, cw, ch).data
+        : data;
+
+      const isOpaqueAt = (px: number, py: number) =>
+        cData[(Math.max(0, Math.min(ch - 1, py)) * cw + Math.max(0, Math.min(cw - 1, px))) * 4 + 3] >= 40;
+
+      // Scan col 0 (x=0.22*cw) & col 2 (x=0.78*cw) so the thick middle gold dividers do not interrupt innerRect span
+      const seedY = Math.floor(ch * 0.45);
+      const col0X = Math.floor(cw * 0.22);
+      const col2X = Math.floor(cw * 0.78);
+
+      let topY = seedY;
+      while (topY > 0 && !isOpaqueAt(col0X, topY)) topY--;
+      let botY = seedY;
+      while (botY < ch - 1 && !isOpaqueAt(col0X, botY)) botY++;
+      let leftX = col0X;
+      while (leftX > 0 && !isOpaqueAt(leftX, seedY)) leftX--;
+      let rightX = col2X;
+      while (rightX < cw - 1 && !isOpaqueAt(rightX, seedY)) rightX++;
+
+      // Locate vertical center of the integrated crimson message banner bar below botY
+      const midX = Math.floor(cw * 0.5);
+      let rMin = ch;
+      let rMax = -1;
+      for (let y = botY + 1; y < ch; y++) {
+        const off = (y * cw + midX) * 4;
+        if (cData[off + 3] > 80 && cData[off] > 130 && cData[off + 1] < 70 && cData[off + 2] < 70) {
+          if (y < rMin) rMin = y;
+          if (y > rMax) rMax = y;
+        }
+      }
+      const bannerCenterYRatio = rMax > rMin ? ((rMin + rMax) * 0.5) / ch : 0.9276;
+
+      return cacheAndReturn(
+        cropped.canvas,
+        {
+          x: (leftX + 1) / cw,
+          y: (topY + 1) / ch,
+          w: Math.max(0.5, (rightX - leftX - 1) / cw),
+          h: Math.max(0.5, (botY - topY - 1) / ch),
+        },
+        bannerCenterYRatio
+      );
     }
 
     if (mode === 'transparentCrop') {
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 14, 2);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'skyBackdrop') {
       if (url.toLowerCase().endsWith('.png')) {
-        return { texture: Texture.from(canvas) };
+        return cacheAndReturn(canvas);
       }
       // Crop bottom 3% strip so any edge margin from legacy sky JPG is cleanly removed
       const cropH = Math.max(1, Math.floor(h * 0.97));
@@ -445,7 +775,7 @@ export async function processGameAssetTexture(
       if (outCtx) {
         outCtx.drawImage(canvas, 0, 0, w, cropH, 0, 0, w, cropH);
       }
-      return { texture: Texture.from(out) };
+      return cacheAndReturn(out);
     }
 
     if (mode === 'sakuraBranches') {
@@ -455,7 +785,7 @@ export async function processGameAssetTexture(
         data[((h - 1) * w + Math.floor(w * 0.5)) * 4 + 3]
       );
       if (cornerAlpha < 20) {
-        return { texture: Texture.from(canvas) };
+        return cacheAndReturn(canvas);
       }
       const seeds = getBorderSeeds(w, h);
       seeds.push([Math.floor(w * 0.5), Math.floor(h * 0.5)]);
@@ -473,7 +803,7 @@ export async function processGameAssetTexture(
         22
       );
       ctx.putImageData(imageData, 0, 0);
-      return { texture: Texture.from(canvas) };
+      return cacheAndReturn(canvas);
     }
 
     if (mode === 'templeRoof') {
@@ -484,7 +814,7 @@ export async function processGameAssetTexture(
         data[(Math.floor(h * 0.85) * w + Math.floor(w * 0.5)) * 4 + 3] < 20;
       if (hasNativeAlpha) {
         const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 16, 2);
-        return { texture: Texture.from(cropped.canvas) };
+        return cacheAndReturn(cropped.canvas);
       }
 
       // Legacy JPEG fallback: slice vertical lower pillars and flood-fill white background
@@ -496,7 +826,7 @@ export async function processGameAssetTexture(
       slicedCanvas.height = sliceH;
       const slicedCtx = slicedCanvas.getContext('2d', { willReadFrequently: true });
       if (!slicedCtx) {
-        return { texture: Texture.from(canvas) };
+        return cacheAndReturn(canvas);
       }
       slicedCtx.drawImage(canvas, cropX, 0, cropW, sliceH, 0, 0, cropW, sliceH);
       const slicedImg = slicedCtx.getImageData(0, 0, cropW, sliceH);
@@ -524,7 +854,7 @@ export async function processGameAssetTexture(
       removeSmallOpaqueIslands(sData, cropW, sliceH, 80);
       slicedCtx.putImageData(slicedImg, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(slicedCanvas, sData, cropW, sliceH, 20, 2);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'archCornice') {
@@ -552,7 +882,7 @@ export async function processGameAssetTexture(
       removeSmallOpaqueIslands(data, w, h, 80);
       ctx.putImageData(imageData, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'reelFrameOnly') {
@@ -565,7 +895,7 @@ export async function processGameAssetTexture(
       slicedCanvas.height = sliceH;
       const slicedCtx = slicedCanvas.getContext('2d', { willReadFrequently: true });
       if (!slicedCtx) {
-        return { texture: Texture.from(canvas) };
+        return cacheAndReturn(canvas);
       }
       slicedCtx.drawImage(canvas, 0, sliceY, w, sliceH, 0, 0, w, sliceH);
       const slicedImg = slicedCtx.getImageData(0, 0, w, sliceH);
@@ -607,10 +937,7 @@ export async function processGameAssetTexture(
         cropped.canvas.height,
         0.54
       );
-      return {
-        texture: Texture.from(cropped.canvas),
-        innerRect,
-      };
+      return cacheAndReturn(cropped.canvas, innerRect);
     }
 
     if (mode === 'templeArchFrame') {
@@ -655,10 +982,7 @@ export async function processGameAssetTexture(
         cropped.canvas.height,
         0.64
       );
-      return {
-        texture: Texture.from(cropped.canvas),
-        innerRect,
-      };
+      return cacheAndReturn(cropped.canvas, innerRect);
     }
 
     if (mode === 'winHalo') {
@@ -692,7 +1016,7 @@ export async function processGameAssetTexture(
         }
       }
       ctx.putImageData(imageData, 0, 0);
-      return { texture: Texture.from(canvas) };
+      return cacheAndReturn(canvas);
     }
 
     if (mode === 'coinBurst') {
@@ -713,7 +1037,7 @@ export async function processGameAssetTexture(
       }
       ctx.putImageData(imageData, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 14, 4);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'symbol') {
@@ -748,7 +1072,7 @@ export async function processGameAssetTexture(
       removeSmallOpaqueIslands(data, w, h, 48);
       ctx.putImageData(imageData, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'symbolStrictOuter' || mode === 'tigerMascot') {
@@ -781,7 +1105,7 @@ export async function processGameAssetTexture(
         mode === 'tigerMascot' ? 28 : 18,
         2
       );
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
     if (mode === 'gridFrame') {
@@ -821,10 +1145,7 @@ export async function processGameAssetTexture(
         cropped.canvas.height
       );
 
-      return {
-        texture: Texture.from(cropped.canvas),
-        innerRect,
-      };
+      return cacheAndReturn(cropped.canvas, innerRect);
     }
 
     if (mode === 'pagodaArch') {
@@ -861,12 +1182,12 @@ export async function processGameAssetTexture(
 
       ctx.putImageData(imageData, 0, 0);
       const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 18, 2);
-      return { texture: Texture.from(cropped.canvas) };
+      return cacheAndReturn(cropped.canvas);
     }
 
-    return { texture: await Assets.load<Texture>(url) };
+    return cacheAndReturn(canvas);
   } catch {
-    return { texture: await Assets.load<Texture>(url) };
+    return cacheAndReturn(canvas);
   }
 }
 
@@ -1167,6 +1488,18 @@ export async function processCombinedTigerSheets2x3(
   idleBlinkUrl: string,
   teaseWinUrl: string
 ): Promise<TigerSpriteSequenceResult> {
+  const cacheKey = `${idleBlinkUrl}::${teaseWinUrl}`;
+  const cached = tigerSequenceCache.get(cacheKey);
+  if (cached) {
+    return {
+      textures: cached.canvases.map((c) => textureFromCanvas(c)),
+      width: cached.width,
+      height: cached.height,
+      waistYRatio: cached.waistYRatio,
+      envelopeNorm: cached.envelopeNorm,
+    };
+  }
+
   const [idleSheet, teaseWinSheet] = await Promise.all([
     extractCellsFrom2x3Sheet(idleBlinkUrl),
     extractCellsFrom2x3Sheet(teaseWinUrl),
@@ -1195,7 +1528,7 @@ export async function processCombinedTigerSheets2x3(
   let avgPawX = 0;
   let avgPawY = 0;
 
-  const textures = allEntries.map(({ canvas, cell }) => {
+  const canvases = allEntries.map(({ canvas, cell }) => {
     const out = document.createElement('canvas');
     out.width = sharedW;
     out.height = sharedH;
@@ -1207,21 +1540,32 @@ export async function processCombinedTigerSheets2x3(
     if (outCtx) {
       outCtx.drawImage(canvas, cell.minX, cell.minY, cell.cw, cell.ch, destX, destY, cell.cw, cell.ch);
     }
-    return Texture.from(out);
+    return out;
   });
 
   avgPawX /= Math.max(1, allEntries.length);
   avgPawY /= Math.max(1, allEntries.length);
 
-  return {
-    textures,
+  const waistYRatio = clamp01(sharedWaistY / sharedH);
+  const envelopeNorm = {
+    x: clamp01(avgPawX / sharedW),
+    y: clamp01(avgPawY / sharedH),
+  };
+
+  tigerSequenceCache.set(cacheKey, {
+    canvases,
     width: sharedW,
     height: sharedH,
-    waistYRatio: clamp01(sharedWaistY / sharedH),
-    envelopeNorm: {
-      x: clamp01(avgPawX / sharedW),
-      y: clamp01(avgPawY / sharedH),
-    },
+    waistYRatio,
+    envelopeNorm,
+  });
+
+  return {
+    textures: canvases.map((c) => textureFromCanvas(c)),
+    width: sharedW,
+    height: sharedH,
+    waistYRatio,
+    envelopeNorm,
   };
 }
 
@@ -1297,6 +1641,15 @@ export async function processTigerSpriteSheet2x3(
 export async function processEnvelopeSpriteSheet3x3(
   url: string
 ): Promise<EnvelopeSpriteSequenceResult> {
+  const cached = envelopeSequenceCache.get(url);
+  if (cached) {
+    return {
+      textures: cached.canvases.map((c) => textureFromCanvas(c)),
+      width: cached.width,
+      height: cached.height,
+    };
+  }
+
   const { canvas, ctx, imageData } = await loadImageData(url);
   const { data, width: w, height: h } = imageData;
 
@@ -1372,7 +1725,7 @@ export async function processEnvelopeSpriteSheet3x3(
   const sharedW = maxW + 8;
   const sharedH = maxH + 8;
 
-  const textures = cells.map((cell) => {
+  const canvases = cells.map((cell) => {
     const out = document.createElement('canvas');
     out.width = sharedW;
     out.height = sharedH;
@@ -1382,11 +1735,17 @@ export async function processEnvelopeSpriteSheet3x3(
     if (outCtx) {
       outCtx.drawImage(canvas, cell.minX, cell.minY, cell.cw, cell.ch, destX, destY, cell.cw, cell.ch);
     }
-    return Texture.from(out);
+    return out;
+  });
+
+  envelopeSequenceCache.set(url, {
+    canvases,
+    width: sharedW,
+    height: sharedH,
   });
 
   return {
-    textures,
+    textures: canvases.map((c) => textureFromCanvas(c)),
     width: sharedW,
     height: sharedH,
   };
@@ -1400,13 +1759,19 @@ export async function extractSpriteAtlasComponents(
   url: string,
   minComponentPixels = 160
 ): Promise<Texture[]> {
+  const cacheKey = `${url}::${minComponentPixels}`;
+  const cached = atlasComponentsCache.get(cacheKey);
+  if (cached) {
+    return cached.map((c) => textureFromCanvas(c));
+  }
+
   try {
     const { canvas, imageData } = await loadImageData(url);
     const { data, width: w, height: h } = imageData;
     const total = w * h;
     const visited = new Uint8Array(total);
     const queue = new Int32Array(total);
-    const results: Texture[] = [];
+    const canvases: HTMLCanvasElement[] = [];
 
     for (let start = 0; start < total; start++) {
       if (visited[start] || data[start * 4 + 3] <= 24) continue;
@@ -1461,11 +1826,14 @@ export async function extractSpriteAtlasComponents(
       const outCtx = out.getContext('2d');
       if (outCtx) {
         outCtx.drawImage(canvas, sx, sy, cw, ch, 0, 0, cw, ch);
-        results.push(Texture.from(out));
+        canvases.push(out);
       }
     }
 
-    return results;
+    if (canvases.length > 0) {
+      atlasComponentsCache.set(cacheKey, canvases);
+    }
+    return canvases.map((c) => textureFromCanvas(c));
   } catch {
     return [];
   }
@@ -1497,6 +1865,15 @@ const SYMBOL_SHEET_2X4_KEYS: readonly SymbolSheetAssetKey[] = [
 export async function processSymbolSpriteSheet2x4(
   url: string
 ): Promise<Record<SymbolSheetAssetKey, Texture>> {
+  const cached = symbolSheetCache.get(url);
+  if (cached) {
+    const outTextures = {} as Record<SymbolSheetAssetKey, Texture>;
+    for (const key of SYMBOL_SHEET_2X4_KEYS) {
+      outTextures[key] = textureFromCanvas(cached[key]);
+    }
+    return outTextures;
+  }
+
   const { canvas, ctx, imageData } = await loadImageData(url);
   const { data, width: w, height: h } = imageData;
 
@@ -1520,6 +1897,7 @@ export async function processSymbolSpriteSheet2x4(
     ctx.putImageData(imageData, 0, 0);
   }
 
+  const cachedCanvases = {} as Record<SymbolSheetAssetKey, HTMLCanvasElement>;
   const textures = {} as Record<SymbolSheetAssetKey, Texture>;
 
   for (let idx = 0; idx < SYMBOL_SHEET_2X4_KEYS.length; idx++) {
@@ -1569,8 +1947,11 @@ export async function processSymbolSpriteSheet2x4(
     if (outCtx) {
       outCtx.drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
     }
-    textures[SYMBOL_SHEET_2X4_KEYS[idx]] = Texture.from(out);
+    const key = SYMBOL_SHEET_2X4_KEYS[idx];
+    cachedCanvases[key] = out;
+    textures[key] = textureFromCanvas(out);
   }
 
+  symbolSheetCache.set(url, cachedCanvases);
   return textures;
 }

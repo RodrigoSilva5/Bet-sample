@@ -148,6 +148,7 @@ export interface FortuneTigerEngineOptions {
   onInsufficientBalance?: () => void;
   onOpenDeposit?: () => void;
   onToggleSound?: (soundEnabled: boolean) => void;
+  onLoadProgress?: (percent: number) => void;
   onError?: (message: string) => void;
   onExit?: () => void;
 }
