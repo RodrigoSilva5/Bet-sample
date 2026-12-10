@@ -84,13 +84,13 @@ test('registerAccount, loginAccount, and updateAccountPayerDetails manage accoun
       name: 'Lucas Ferreira',
       email: 'lucas.ferreira@example.com',
       cpf,
-      phone: '(11) 98765-4321',
+      phone: '(11) 97142-6083',
       password: 'senhaSegura123',
     });
     assert.equal(reg.ok, true);
     if (!reg.ok) return;
 
-    assert.equal(reg.account.phoneDigits, '11987654321');
+    assert.equal(reg.account.phoneDigits, '11971426083');
     assert.equal(reg.account.cpfDigits, cpf);
     assert.equal(getCurrentAccount()?.id, reg.account.id);
 
@@ -98,7 +98,7 @@ test('registerAccount, loginAccount, and updateAccountPayerDetails manage accoun
       name: 'Outro Nome',
       email: 'lucas.ferreira@example.com',
       cpf,
-      phone: '11987654321',
+      phone: '11971426083',
       password: 'senhaSegura123',
     });
     assert.equal(dup.ok, false);
