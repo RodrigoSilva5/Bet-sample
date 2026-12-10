@@ -64,6 +64,10 @@ export const SlotGame: React.FC<SlotGameProps> = ({
     if (!host) return;
 
     let cancelled = false;
+    let lastProgress = 0;
+    const initStartedAt = Date.now();
+    let lastProgressAt = initStartedAt;
+
     setStatus('loading');
     setLoadProgress(0);
     setErrorKind('renderer');
@@ -86,6 +90,10 @@ export const SlotGame: React.FC<SlotGameProps> = ({
         },
       onLoadProgress: (pct) => {
         if (!cancelled) {
+          if (pct > lastProgress) {
+            lastProgress = pct;
+            lastProgressAt = Date.now();
+          }
           setLoadProgress(pct);
         }
       },
@@ -125,27 +133,32 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
     engineRef.current = engine;
 
-    const watchdogId = window.setTimeout(() => {
-      if (!cancelled) {
+    const watchdogId = window.setInterval(() => {
+      if (cancelled) return;
+      const now = Date.now();
+      const stalledMs = now - lastProgressAt;
+      const totalMs = now - initStartedAt;
+      if (stalledMs > 20000 || totalMs > 45000) {
         cancelled = true;
+        window.clearInterval(watchdogId);
         engineRef.current = null;
         engine.destroy();
         setErrorKind('network');
         setStatus('error');
       }
-    }, 22000);
+    }, 2000);
 
     engine
       .init()
       .then(() => {
-        window.clearTimeout(watchdogId);
+        window.clearInterval(watchdogId);
         if (!cancelled) {
           setStatus('ready');
           engine.setBalanceCents(balanceRef.current);
         }
       })
       .catch((err) => {
-        window.clearTimeout(watchdogId);
+        window.clearInterval(watchdogId);
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : '';
           setErrorKind(msg.startsWith('ASSET_LOAD:') ? 'network' : 'renderer');
@@ -155,7 +168,7 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 
     return () => {
       cancelled = true;
-      window.clearTimeout(watchdogId);
+      window.clearInterval(watchdogId);
       engineRef.current = null;
       engine.destroy();
     };

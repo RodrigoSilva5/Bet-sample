@@ -8,6 +8,14 @@ import fortuneTigerImg from '../assets/images/card_fortune_tiger_1795706801851.j
 import aviatorImg from '../assets/images/card_aviator_crash_1795706802554.jpg';
 import spacemanImg from '../assets/images/card_spaceman_crash_1795706803644.jpg';
 import minesGemsImg from '../assets/images/card_mines_gems_1795706803650.jpg';
+import { preloadFortuneTigerAssets } from '../game/AssetProcessor';
+import {
+  ASSET_URLS,
+  ENVELOPE_SPRITESHEET_URL,
+  SYMBOLS_SPRITESHEET_URL,
+  TIGER_IDLE_SHEET_URL,
+  TIGER_TEASE_WIN_SHEET_URL,
+} from '../game/config';
 
 interface HomeLobbyProps {
   isAuthenticated: boolean;
@@ -150,6 +158,29 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       }, 280);
     }, 3500);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      preloadFortuneTigerAssets([
+        SYMBOLS_SPRITESHEET_URL,
+        ASSET_URLS.gradesColunasFrame,
+        ASSET_URLS.templeRoof,
+        ASSET_URLS.mysteryCard,
+        ASSET_URLS.tigerSpinSphere,
+        TIGER_IDLE_SHEET_URL,
+        TIGER_TEASE_WIN_SHEET_URL,
+        ENVELOPE_SPRITESHEET_URL,
+        ASSET_URLS.spinArrows,
+        ASSET_URLS.skyBackdrop,
+        ASSET_URLS.sakuraCorners,
+        ASSET_URLS.sakuraPetals,
+        ASSET_URLS.crimsonFooterUi,
+        ASSET_URLS.winHalo,
+        ASSET_URLS.coinBurst,
+      ]);
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const currentWinner = WINNERS[winnerIdx];

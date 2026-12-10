@@ -482,6 +482,7 @@ export class FortuneTigerEngine {
       };
       this.textures.tigerMascot = baseFrame;
 
+      this.options.onLoadProgress?.(96);
       app.stage.addChild(this.rootContainer);
       this.viewportBgContainer.addChild(this.viewportBgGfx);
       this.rootContainer.addChild(this.viewportBgContainer);

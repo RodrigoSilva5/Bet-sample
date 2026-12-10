@@ -5,10 +5,10 @@ export const DESIGN_HEIGHT = 960;
 
 export const SOUND_MUTED_STORAGE_KEY = 'fortune_tiger_sound_muted';
 
-export const SYMBOLS_SPRITESHEET_URL = '/assets/aistudio/1000378063_ccec2117.png' as const;
+export const SYMBOLS_SPRITESHEET_URL = '/assets/game-opt/symbols_2x4.webp' as const;
 
 export const ASSET_URLS = {
-  // 7 official symbol assets extracted from 2x4 spritesheet (1000378063_ccec2117.png)
+  // 7 official symbol assets extracted from 2x4 spritesheet (compact WebP)
   wild: SYMBOLS_SPRITESHEET_URL,
   ingot: SYMBOLS_SPRITESHEET_URL,
   ruyi: SYMBOLS_SPRITESHEET_URL,
@@ -17,30 +17,48 @@ export const ASSET_URLS = {
   firecracker: SYMBOLS_SPRITESHEET_URL,
   orange: SYMBOLS_SPRITESHEET_URL,
   // User-attached Mystery Card asset
-  mysteryCard: '/assets/aistudio/1796503450286_a7a03750.jpg',
+  mysteryCard: '/assets/game-opt/mystery_card.webp',
 
   // Scene, sky, mascot, 3D frame & HUD sprites
-  skyBackdrop: '/assets/aistudio/1796757136397_2dc7ec05.png',
-  sakuraCorners: '/assets/aistudio/1000377868_2869f6c2.png',
-  sakuraPetals: '/assets/aistudio/1000377869_61ea934a.png',
-  templeRoof: '/assets/aistudio/1000377992_a9d9ba03.png',
+  skyBackdrop: '/assets/game-opt/sky_backdrop.webp',
+  sakuraCorners: '/assets/game-opt/sakura_corners.webp',
+  sakuraPetals: '/assets/game-opt/sakura_petals.webp',
+  templeRoof: '/assets/game-opt/temple_roof.webp',
   archCornice: '/assets/aistudio/cornijq_6cbd3163.jpg',
   templeArchFrame: '/assets/aistudio/temple_arch_frame_1796664644208.jpg',
-  gradesColunasFrame: '/assets/aistudio/grades_colunas_733deefd.png',
-  tigerMascot: '/assets/aistudio/1000378025_c4947cbc.png',
-  crimsonFooterUi: '/assets/aistudio/crimson_footer_ui_1796664644224.jpg',
-  tigerSpinSphere: '/assets/aistudio/tiger_spin_sphere_1796664642472.jpg',
-  spinArrows: '/assets/aistudio/setas_douradas_ba1e3884.png',
+  gradesColunasFrame: '/assets/game-opt/grades_colunas.webp',
+  tigerMascot: '/assets/game-opt/tiger_idle_2x3.webp',
+  crimsonFooterUi: '/assets/game-opt/crimson_footer.webp',
+  tigerSpinSphere: '/assets/game-opt/tiger_spin_sphere.webp',
+  spinArrows: '/assets/game-opt/spin_arrows.webp',
   pagodaStage: '/assets/aistudio/cenario_de_fundo_arquitetura_do_templo_5b4b5119.jpg',
   gridFrame: '/assets/aistudio/Moldura_da_Grade_3x3_e_Pilares_Laterais_0ef92b7c.jpg',
-  winHalo: '/assets/aistudio/Halo_d3eb3ef2.jpg',
-  coinBurst: '/assets/aistudio/explos_o_leve_de_moedas_2d7c7673.jpg',
+  winHalo: '/assets/game-opt/win_halo.webp',
+  coinBurst: '/assets/game-opt/coin_burst.webp',
 } as const;
 
-export const TIGER_IDLE_SHEET_URL = '/assets/aistudio/1000378025_c4947cbc.png' as const;
-export const TIGER_TEASE_WIN_SHEET_URL = '/assets/aistudio/1000378022_e0698d02.png' as const;
-export const ENVELOPE_SPRITESHEET_URL = '/assets/aistudio/1000378024_c862f232.png' as const;
+export const TIGER_IDLE_SHEET_URL = '/assets/game-opt/tiger_idle_2x3.webp' as const;
+export const TIGER_TEASE_WIN_SHEET_URL = '/assets/game-opt/tiger_tease_2x3.webp' as const;
+export const ENVELOPE_SPRITESHEET_URL = '/assets/game-opt/envelope_3x3.webp' as const;
 export const TIGER_SPRITESHEET_URL = TIGER_TEASE_WIN_SHEET_URL;
+
+export const ASSET_FALLBACK_URLS: Record<string, string> = {
+  '/assets/game-opt/symbols_2x4.webp': '/assets/aistudio/1000378063_ccec2117.png',
+  '/assets/game-opt/mystery_card.webp': '/assets/aistudio/1796503450286_a7a03750.jpg',
+  '/assets/game-opt/sky_backdrop.webp': '/assets/aistudio/1796757136397_2dc7ec05.png',
+  '/assets/game-opt/sakura_corners.webp': '/assets/aistudio/1000377868_2869f6c2.png',
+  '/assets/game-opt/sakura_petals.webp': '/assets/aistudio/1000377869_61ea934a.png',
+  '/assets/game-opt/temple_roof.webp': '/assets/aistudio/1000377992_a9d9ba03.png',
+  '/assets/game-opt/grades_colunas.webp': '/assets/aistudio/grades_colunas_733deefd.png',
+  '/assets/game-opt/crimson_footer.webp': '/assets/aistudio/crimson_footer_ui_1796664644224.jpg',
+  '/assets/game-opt/tiger_spin_sphere.webp': '/assets/aistudio/tiger_spin_sphere_1796664642472.jpg',
+  '/assets/game-opt/spin_arrows.webp': '/assets/aistudio/setas_douradas_ba1e3884.png',
+  '/assets/game-opt/win_halo.webp': '/assets/aistudio/Halo_d3eb3ef2.jpg',
+  '/assets/game-opt/coin_burst.webp': '/assets/aistudio/explos_o_leve_de_moedas_2d7c7673.jpg',
+  '/assets/game-opt/tiger_idle_2x3.webp': '/assets/aistudio/1000378025_c4947cbc.png',
+  '/assets/game-opt/tiger_tease_2x3.webp': '/assets/aistudio/1000378022_e0698d02.png',
+  '/assets/game-opt/envelope_3x3.webp': '/assets/aistudio/1000378024_c862f232.png',
+};
 
 export interface SymbolDefinition {
   id: Exclude<SymbolId, 'BLANK'>;

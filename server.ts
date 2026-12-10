@@ -121,6 +121,20 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   });
 
+  app.use(
+    '/assets/game-opt',
+    express.static(path.resolve(__dirname, 'public/assets/game-opt'), {
+      maxAge: '7d',
+      immutable: true,
+    })
+  );
+  app.use(
+    '/assets/aistudio',
+    express.static(path.resolve(__dirname, 'public/assets/aistudio'), {
+      maxAge: '1d',
+    })
+  );
+
   if (!IS_PROD) {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({

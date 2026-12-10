@@ -1,4 +1,5 @@
 import { CanvasSource, Texture } from 'pixi.js';
+import { ASSET_FALLBACK_URLS } from './config';
 
 export type AssetProcessMode =
   | 'symbol'
@@ -53,10 +54,15 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const MAX_CONCURRENT_IMAGE_FETCHES = 4;
-const IMAGE_FETCH_TIMEOUT_MS = 9000;
+const MAX_CONCURRENT_IMAGE_FETCHES = 6;
+const IMAGE_FETCH_TIMEOUT_MS = 10000;
 let activeImageFetches = 0;
 const fetchWaiters: Array<() => void> = [];
+let preloadedStarted = false;
+
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
+}
 
 async function withFetchSlot<T>(task: () => Promise<T>): Promise<T> {
   if (activeImageFetches >= MAX_CONCURRENT_IMAGE_FETCHES) {
@@ -110,6 +116,7 @@ function isExternalUrl(url: string): boolean {
 
 async function decodeImageToCanvas(url: string, timeoutMs = IMAGE_FETCH_TIMEOUT_MS): Promise<HTMLCanvasElement> {
   return withFetchSlot(async () => {
+    const startedAt = Date.now();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = window.setTimeout(() => controller?.abort(), timeoutMs);
 
@@ -163,7 +170,11 @@ async function decodeImageToCanvas(url: string, timeoutMs = IMAGE_FETCH_TIMEOUT_
         URL.revokeObjectURL(objectUrl);
       }
     } catch (fetchErr) {
-      // Fallback to timed Image() load if fetch fails (e.g. non-CORS edge case)
+      const remainingMs = timeoutMs - (Date.now() - startedAt);
+      if (remainingMs < 1200) {
+        throw fetchErr instanceof Error ? fetchErr : new Error(`Timeout loading image: ${url}`);
+      }
+
       const img = new Image();
       if (isExternalUrl(url)) {
         img.crossOrigin = 'anonymous';
@@ -171,7 +182,7 @@ async function decodeImageToCanvas(url: string, timeoutMs = IMAGE_FETCH_TIMEOUT_
       await new Promise<void>((resolve, reject) => {
         const imgTimer = window.setTimeout(
           () => reject(fetchErr instanceof Error ? fetchErr : new Error(`Timeout loading image: ${url}`)),
-          timeoutMs
+          remainingMs
         );
         img.onload = () => {
           window.clearTimeout(imgTimer);
@@ -201,17 +212,51 @@ async function decodeImageToCanvas(url: string, timeoutMs = IMAGE_FETCH_TIMEOUT_
 }
 
 /**
- * Loads an image URL with bounded concurrency, timeout + 1 retry, and returns a 2D canvas + ImageData.
+ * Gently warms browser HTTP cache for compact Fortune Tiger assets while the player
+ * is on the lobby, so opening the slot stage requires zero network wait.
+ */
+export function preloadFortuneTigerAssets(urls: readonly string[]): void {
+  if (preloadedStarted || typeof window === 'undefined') return;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (conn?.saveData) return;
+  preloadedStarted = true;
+
+  const uniqueUrls = Array.from(new Set(urls));
+  void (async () => {
+    for (const url of uniqueUrls) {
+      try {
+        await withFetchSlot(async () => {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = window.setTimeout(() => controller?.abort(), 8000);
+          try {
+            await fetch(url, { signal: controller?.signal, credentials: 'same-origin' });
+          } finally {
+            window.clearTimeout(timer);
+          }
+        });
+      } catch {
+        // Ignore background prefetch errors
+      }
+    }
+  })();
+}
+
+/**
+ * Loads an image URL with bounded concurrency, timeout + fallback URL retry,
+ * and returns a 2D canvas + ImageData.
  */
 async function loadImageData(url: string): Promise<{
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   imageData: ImageData;
 }> {
+  const fallbackUrl = ASSET_FALLBACK_URLS[url];
+  const candidates = fallbackUrl && fallbackUrl !== url ? [url, fallbackUrl] : [url, url];
   let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+
+  for (let attempt = 0; attempt < candidates.length; attempt++) {
     try {
-      const canvas = await decodeImageToCanvas(url, IMAGE_FETCH_TIMEOUT_MS);
+      const canvas = await decodeImageToCanvas(candidates[attempt], IMAGE_FETCH_TIMEOUT_MS);
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) {
         throw new Error('Could not initialize 2D canvas context for asset processing.');
@@ -221,7 +266,7 @@ async function loadImageData(url: string): Promise<{
     } catch (err) {
       lastError = err;
       if (attempt === 0) {
-        await new Promise((resolve) => window.setTimeout(resolve, 350));
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
       }
     }
   }
@@ -596,6 +641,7 @@ export async function processGameAssetTexture(
   };
 
   const { canvas, ctx, imageData } = await loadImageData(url);
+  await yieldToMainThread();
   try {
     const { data, width: w, height: h } = imageData;
     const total = w * h;
@@ -763,7 +809,8 @@ export async function processGameAssetTexture(
     }
 
     if (mode === 'skyBackdrop') {
-      if (url.toLowerCase().endsWith('.png')) {
+      const lowerUrl = url.toLowerCase();
+      if (lowerUrl.endsWith('.png') || lowerUrl.endsWith('.webp')) {
         return cacheAndReturn(canvas);
       }
       // Crop bottom 3% strip so any edge margin from legacy sky JPG is cleanly removed
@@ -1616,7 +1663,7 @@ export async function processTigerSpriteSheet2x3(
         cell.ch
       );
     }
-    return Texture.from(out);
+    return textureFromCanvas(out);
   });
 
   avgPawX /= Math.max(1, sheet.cells.length);
@@ -1767,6 +1814,7 @@ export async function extractSpriteAtlasComponents(
 
   try {
     const { canvas, imageData } = await loadImageData(url);
+    await yieldToMainThread();
     const { data, width: w, height: h } = imageData;
     const total = w * h;
     const visited = new Uint8Array(total);
