@@ -59,8 +59,8 @@ test('testAccountAuth supports env-var credentials (no code exposure), R$ 10,000
     const sessionBad = handleTestAccountSessionCheck('Bearer bad.token');
     assert.equal(sessionBad.status, 401);
 
-    // Rate limiting locks after 5 invalid attempts
-    for (let i = 0; i < 5; i++) {
+    // Rate limiting locks after 10 invalid attempts
+    for (let i = 0; i < 10; i++) {
       const fail = handleTestAccountLogin({
         identifier: 'qa.runner@example.com',
         password: 'wrong-password',
@@ -75,9 +75,9 @@ test('testAccountAuth supports env-var credentials (no code exposure), R$ 10,000
     });
     assert.equal(locked.status, 429);
 
-    // Env credentials take precedence over claimed record
-    process.env.TEST_ACCOUNT_LOGIN = 'prod.qa@example.com';
-    process.env.TEST_ACCOUNT_PASSWORD = 'ProdSecret#EnvPassword';
+    // Env credentials take precedence over claimed record (including surrounding quotes & CPF formatting)
+    process.env.TEST_ACCOUNT_LOGIN = '"prod.qa@example.com"';
+    process.env.TEST_ACCOUNT_PASSWORD = '"ProdSecret#EnvPassword"';
 
     const stEnv = handleTestAccountStatus();
     assert.equal(stEnv.body.mode, 'env');
@@ -94,6 +94,17 @@ test('testAccountAuth supports env-var credentials (no code exposure), R$ 10,000
     const envAcc = envOk.body.account as UserAccount;
     assert.equal(envAcc.playerState.realBalanceCents, 1_000_000);
     assert.equal(envAcc.passwordHash, '__server_verified__');
+
+    // Formatted vs unformatted CPF env login also works seamlessly
+    process.env.TEST_ACCOUNT_LOGIN = '12345678909';
+    process.env.TEST_ACCOUNT_PASSWORD = 'CpfPassword#10k';
+    const cpfOk = handleTestAccountLogin({
+      identifier: '123.456.789-09',
+      password: 'CpfPassword#10k',
+      clientIp: '10.9.9.8',
+    });
+    assert.equal(cpfOk.status, 200);
+    assert.equal((cpfOk.body.account as UserAccount).playerState.realBalanceCents, 1_000_000);
   } finally {
     if (prevLogin === undefined) delete process.env.TEST_ACCOUNT_LOGIN;
     else process.env.TEST_ACCOUNT_LOGIN = prevLogin;

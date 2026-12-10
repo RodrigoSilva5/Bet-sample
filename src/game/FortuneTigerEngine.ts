@@ -146,6 +146,7 @@ export class FortuneTigerEngine {
   private bezierOrbs: BezierEnergyOrb[] = [];
 
   // Mascot, Backdrop & Temple Arch Frame
+  private baseRectGfx: Graphics | null = null;
   private skyClipMask: Graphics | null = null;
   private skyBaseGfx: Graphics | null = null;
   private skySprite: Sprite | null = null;
@@ -153,6 +154,8 @@ export class FortuneTigerEngine {
   private sakuraSprite: Sprite | null = null;
   private sakuraPetalClipMask: Graphics | null = null;
   private petalSpawnTopY = -20;
+  private petalMinX = -20;
+  private petalMaxX = DESIGN_WIDTH + 20;
   private tigerRig: TigerSkeletonRig | null = null;
   private tigerSequence: TigerSpriteSequenceResult | null = null;
   private envelopeSequence: EnvelopeSpriteSequenceResult | null = null;
@@ -537,6 +540,7 @@ export class FortuneTigerEngine {
       this.resizeObserver = new ResizeObserver(() => this.resizeStage());
       this.resizeObserver.observe(this.host);
 
+      window.addEventListener('resize', this.handleWindowResize);
       window.addEventListener('keydown', this.handleKeyDown);
 
       app.ticker.add((ticker) => {
@@ -609,6 +613,7 @@ export class FortuneTigerEngine {
     this.timers.clear();
 
     if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.handleWindowResize);
       window.removeEventListener('keydown', this.handleKeyDown);
     }
 
@@ -777,6 +782,10 @@ export class FortuneTigerEngine {
     });
   }
 
+  private readonly handleWindowResize = (): void => {
+    this.resizeStage();
+  };
+
   private resizeStage(): void {
     if (!this.app || this.destroyed) return;
     const rect = this.host.getBoundingClientRect();
@@ -786,24 +795,38 @@ export class FortuneTigerEngine {
     this.viewportW = w;
     this.viewportH = h;
     this.app.renderer.resize(w, h);
-    this.drawViewportBackdrop(w, h);
 
-    // Preserve exact horizontal 540px framing and adapt vertical edges smoothly to fill 100dvh on tall phones
+    // Keep the entire 540x960 arcade playfield unclipped and centered, then bleed sky & crimson deck seamlessly edge-to-edge
     const scale = Math.min(w / DESIGN_WIDTH, h / DESIGN_HEIGHT);
     this.sceneContainer.scale.set(scale);
     this.baseSceneX = (w - DESIGN_WIDTH * scale) * 0.5;
     this.baseSceneY = (h - DESIGN_HEIGHT * scale) * 0.5;
     this.sceneContainer.position.set(this.baseSceneX, this.baseSceneY);
 
+    this.drawViewportBackdrop(w, h, scale);
+
+    const extraVirtX = Math.max(0, this.baseSceneX / Math.max(0.01, scale));
     const extraVirtY = Math.max(0, this.baseSceneY / Math.max(0.01, scale));
+    const leftVirt = -extraVirtX;
+    const fullVirtW = DESIGN_WIDTH + extraVirtX * 2;
     const topVirt = -extraVirtY;
     const botVirt = DESIGN_HEIGHT + extraVirtY;
+
+    this.petalMinX = leftVirt - 20;
+    this.petalMaxX = DESIGN_WIDTH + extraVirtX + 20;
+
+    if (this.baseRectGfx) {
+      this.baseRectGfx
+        .clear()
+        .rect(leftVirt - 24, 230, fullVirtW + 48, Math.max(DESIGN_HEIGHT + 120, botVirt - 210))
+        .fill(0x5a0606);
+    }
 
     if (this.skyClipMask) {
       const maskTop = Math.min(-320, topVirt - 24);
       this.skyClipMask
         .clear()
-        .rect(0, maskTop, DESIGN_WIDTH, this.skyClipBottomY - maskTop)
+        .rect(leftVirt - 24, maskTop, fullVirtW + 48, this.skyClipBottomY - maskTop)
         .fill(0xffffff);
     }
 
@@ -821,7 +844,7 @@ export class FortuneTigerEngine {
       });
       this.skyBaseGfx
         .clear()
-        .rect(0, baseTop, DESIGN_WIDTH, this.skyClipBottomY + 12 - baseTop)
+        .rect(leftVirt - 24, baseTop, fullVirtW + 48, this.skyClipBottomY + 12 - baseTop)
         .fill(skyGrad);
     }
 
@@ -830,8 +853,8 @@ export class FortuneTigerEngine {
       const texW = Math.max(1, this.skySprite.texture.width);
       const texH = Math.max(1, this.skySprite.texture.height);
       const skyScale = Math.max(
-        DESIGN_WIDTH / texW,
-        (this.skyClipBottomY + 10 - skyTop) / texH
+        (fullVirtW + 24) / texW,
+        (this.skyClipBottomY + 14 - skyTop) / texH
       );
       this.skySprite.scale.set(skyScale);
       this.skySprite.position.set(DESIGN_WIDTH * 0.5, skyTop);
@@ -850,7 +873,7 @@ export class FortuneTigerEngine {
       const reelTopY = this.frameBounds.y + this.frameBounds.h * this.templeFrameInnerRect.y;
       this.sakuraPetalClipMask
         .clear()
-        .rect(0, petalTop, DESIGN_WIDTH, reelTopY + 2 - petalTop)
+        .rect(leftVirt - 24, petalTop, fullVirtW + 48, reelTopY + 2 - petalTop)
         .fill(0xffffff);
     }
 
@@ -864,7 +887,7 @@ export class FortuneTigerEngine {
     if (this.hudBaseGfx) {
       this.hudBaseGfx
         .clear()
-        .rect(0, this.footerTopY, DESIGN_WIDTH, botVirt - this.footerTopY + 40)
+        .rect(leftVirt - 24, this.footerTopY, fullVirtW + 48, botVirt - this.footerTopY + 60)
         .fill(0x5a0606);
     }
 
@@ -897,12 +920,12 @@ export class FortuneTigerEngine {
     }
   }
 
-  private drawViewportBackdrop(w: number, h: number): void {
+  private drawViewportBackdrop(w: number, h: number, scale = Math.min(w / DESIGN_WIDTH, h / DESIGN_HEIGHT)): void {
     const g = this.viewportBgGfx;
     g.clear();
 
-    // Seamless full-bleed 20:9 mobile backdrop: sky-blue top half & deep ruby-crimson bottom half
-    const skySplitY = Math.round(h * 0.44);
+    // Align sky-to-crimson horizon seamlessly with the centered 540x960 pagoda stage across any screen aspect ratio
+    const skySplitY = Math.max(0, Math.min(h, Math.round(this.baseSceneY + this.skyClipBottomY * scale)));
     const topSkyGrad = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
@@ -913,19 +936,35 @@ export class FortuneTigerEngine {
         { offset: 1, color: 0xaad9fd },
       ],
     });
-    g.rect(0, 0, w, skySplitY).fill(topSkyGrad);
+    if (skySplitY > 0) {
+      g.rect(0, 0, w, skySplitY).fill(topSkyGrad);
+    }
 
     const botRubyGrad = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 0x6b0608 },
-        { offset: 0.55, color: 0x4b0406 },
+        { offset: 0, color: 0x5a0606 },
+        { offset: 0.55, color: 0x450406 },
         { offset: 1, color: 0x2a0204 },
       ],
     });
-    g.rect(0, skySplitY, w, h - skySplitY).fill(botRubyGrad);
+    g.rect(0, skySplitY, w, Math.max(1, h - skySplitY)).fill(botRubyGrad);
+
+    // On wider tablet/desktop screens, frame the central 9:16 cabinet cleanly with subtle temple gold trim & ambient side vignette
+    const stageLeftX = this.baseSceneX;
+    const stageRightX = this.baseSceneX + DESIGN_WIDTH * scale;
+    if (stageLeftX > 8) {
+      const sideShade = 0x240204;
+      g.rect(0, skySplitY, stageLeftX, h - skySplitY).fill({ color: sideShade, alpha: 0.34 });
+      g.rect(stageRightX, skySplitY, Math.max(0, w - stageRightX), h - skySplitY).fill({
+        color: sideShade,
+        alpha: 0.34,
+      });
+      g.rect(stageLeftX - 2, skySplitY, 2, h - skySplitY).fill({ color: 0xfbbf24, alpha: 0.32 });
+      g.rect(stageRightX, skySplitY, 2, h - skySplitY).fill({ color: 0xfbbf24, alpha: 0.32 });
+    }
 
     for (let i = 0; i < this.viewportEmbers.length; i++) {
       const ember = this.viewportEmbers[i];
@@ -1053,9 +1092,10 @@ export class FortuneTigerEngine {
       this.footerTopY = frameBottomY - 2;
     }
 
-    // 1. Base ruby-crimson stage underneath reels/HUD (with downward bleed for 20:9 screens)
+    // 1. Base ruby-crimson stage underneath reels/HUD (with edge-to-edge bleed on wide/tall screens)
     const baseRect = new Graphics();
     baseRect.rect(0, 230, DESIGN_WIDTH, DESIGN_HEIGHT + 120).fill(0x5a0606);
+    this.baseRectGfx = baseRect;
     bgLayer.addChild(baseRect);
 
     // 2. Top Header: Sky Blue + Painted Clouds extended upward above y=0 for seamless 20:9 mobile bleed
@@ -2344,9 +2384,9 @@ export class FortuneTigerEngine {
       }
     });
 
-    // Dark translucent scrim centered over the 3x3 grid and viewport
+    // Dark translucent scrim centered over the 3x3 grid and full viewport
     const backdrop = new Graphics();
-    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+    backdrop.rect(-1600, -800, DESIGN_WIDTH + 3200, DESIGN_HEIGHT + 1600).fill({
       color: 0x100204,
       alpha: 0.78,
     });
@@ -2445,7 +2485,7 @@ export class FortuneTigerEngine {
     this.paytableModalContainer.eventMode = 'static';
 
     const backdrop = new Graphics();
-    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x0b0103, alpha: 0.9 });
+    backdrop.rect(-1600, -800, DESIGN_WIDTH + 3200, DESIGN_HEIGHT + 1600).fill({ color: 0x0b0103, alpha: 0.9 });
     backdrop.eventMode = 'static';
     backdrop.on('pointertap', () => this.togglePaytable(false));
     this.paytableModalContainer.addChild(backdrop);
@@ -2679,7 +2719,7 @@ export class FortuneTigerEngine {
     this.menuModalContainer.eventMode = 'static';
 
     const backdrop = new Graphics();
-    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+    backdrop.rect(-1600, -800, DESIGN_WIDTH + 3200, DESIGN_HEIGHT + 1600).fill({
       color: 0x0b0103,
       alpha: 0.84,
     });
@@ -2961,7 +3001,7 @@ export class FortuneTigerEngine {
     this.historyModalContainer.eventMode = 'static';
 
     const backdrop = new Graphics();
-    backdrop.rect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT).fill({ color: 0x0b0103, alpha: 0.88 });
+    backdrop.rect(-1600, -800, DESIGN_WIDTH + 3200, DESIGN_HEIGHT + 1600).fill({ color: 0x0b0103, alpha: 0.88 });
     backdrop.eventMode = 'static';
     backdrop.on('pointertap', () => this.toggleHistory(false));
     this.historyModalContainer.addChild(backdrop);
@@ -3066,7 +3106,7 @@ export class FortuneTigerEngine {
     this.autoSpinModalContainer.eventMode = 'static';
 
     const backdrop = new Graphics();
-    backdrop.rect(-120, -320, DESIGN_WIDTH + 240, DESIGN_HEIGHT + 640).fill({
+    backdrop.rect(-1600, -800, DESIGN_WIDTH + 3200, DESIGN_HEIGHT + 1600).fill({
       color: 0x0b0103,
       alpha: 0.84,
     });
@@ -4515,10 +4555,11 @@ export class FortuneTigerEngine {
         petal.baseScaleX * (0.68 + 0.32 * Math.cos(this.elapsedTime * petal.tumbleSpeed + petal.swayPhase));
       if (petal.sprite.y > petal.maxDropY) {
         petal.sprite.y = this.petalSpawnTopY;
-        petal.sprite.x = (petal.sprite.x + 170) % DESIGN_WIDTH;
+        const span = Math.max(DESIGN_WIDTH, this.petalMaxX - this.petalMinX);
+        petal.sprite.x = this.petalMinX + (((petal.sprite.x - this.petalMinX) + 170) % span);
       }
-      if (petal.sprite.x < -20) petal.sprite.x = DESIGN_WIDTH + 16;
-      else if (petal.sprite.x > DESIGN_WIDTH + 20) petal.sprite.x = -16;
+      if (petal.sprite.x < this.petalMinX) petal.sprite.x = this.petalMaxX;
+      else if (petal.sprite.x > this.petalMaxX) petal.sprite.x = this.petalMinX;
     }
 
     for (const ember of this.viewportEmbers) {

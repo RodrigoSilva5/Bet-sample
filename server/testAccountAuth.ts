@@ -25,9 +25,9 @@ interface AttemptTracker {
 
 const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
-const MAX_FAILED_ATTEMPTS = 5;
+const MAX_FAILED_ATTEMPTS = 10;
 const ATTEMPT_WINDOW_MS = 60 * 1000;
-const LOCKOUT_MS = 2 * 60 * 1000;
+const LOCKOUT_MS = 60 * 1000;
 
 let claimedRecord: ClaimedTestAccountRecord | null = null;
 const attemptTrackers = new Map<string, AttemptTracker>();
@@ -38,11 +38,26 @@ function getSigningSecret(): string {
   return fromEnv && fromEnv.length >= 16 ? fromEnv : EPHEMERAL_SIGNING_SECRET;
 }
 
+function stripEnvQuotes(raw: string | undefined): string {
+  return (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+}
+
 function getEnvCredentials(): { login: string; password: string } | null {
-  const login = (process.env.TEST_ACCOUNT_LOGIN || '').trim().toLowerCase();
-  const password = (process.env.TEST_ACCOUNT_PASSWORD || '').trim();
+  const login = stripEnvQuotes(process.env.TEST_ACCOUNT_LOGIN).toLowerCase();
+  const password = stripEnvQuotes(process.env.TEST_ACCOUNT_PASSWORD);
   if (!login || !password) return null;
   return { login, password };
+}
+
+function doesLoginMatch(candidate: string, expected: string): boolean {
+  if (sha256Equal(candidate, expected)) return true;
+  const candidateDigits = candidate.replace(/\D/g, '');
+  const expectedDigits = expected.replace(/\D/g, '');
+  return (
+    candidateDigits.length === 11 &&
+    expectedDigits.length === 11 &&
+    sha256Equal(candidateDigits, expectedDigits)
+  );
 }
 
 function sha256Equal(a: string, b: string): boolean {
@@ -305,19 +320,6 @@ export function handleTestAccountLogin(input: {
   password?: unknown;
   clientIp?: string;
 }): TestAccountResult {
-  const clientKey = input.clientIp || 'default';
-  const rate = checkRateLimit(clientKey);
-  if (rate.blocked) {
-    return {
-      status: 429,
-      body: {
-        ok: false,
-        errorCode: 'RATE_LIMITED',
-        error: `Muitas tentativas inválidas. Aguarde ${rate.retryAfterSec}s.`,
-      },
-    };
-  }
-
   const identifier = typeof input.identifier === 'string' ? input.identifier.trim().toLowerCase() : '';
   const password = typeof input.password === 'string' ? input.password.trim() : '';
 
@@ -332,9 +334,22 @@ export function handleTestAccountLogin(input: {
     };
   }
 
+  const clientKey = `${input.clientIp || 'default'}:${identifier}`;
+  const rate = checkRateLimit(clientKey);
+  if (rate.blocked) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        errorCode: 'RATE_LIMITED',
+        error: `Muitas tentativas inválidas. Aguarde ${rate.retryAfterSec}s.`,
+      },
+    };
+  }
+
   const envCreds = getEnvCredentials();
   if (envCreds) {
-    const loginMatches = sha256Equal(identifier, envCreds.login);
+    const loginMatches = doesLoginMatch(identifier, envCreds.login);
     const passwordMatches = sha256Equal(password, envCreds.password);
     if (!loginMatches || !passwordMatches) {
       recordFailedAttempt(clientKey);
@@ -374,7 +389,7 @@ export function handleTestAccountLogin(input: {
     };
   }
 
-  const loginMatches = sha256Equal(identifier, claimedRecord.loginNormalized);
+  const loginMatches = doesLoginMatch(identifier, claimedRecord.loginNormalized);
   const passwordMatches = verifyScryptPassword(password, claimedRecord);
   if (!loginMatches || !passwordMatches) {
     recordFailedAttempt(clientKey);
