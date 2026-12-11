@@ -29,7 +29,7 @@ export const SlotGame: React.FC<SlotGameProps> = ({
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<FortuneTigerEngine | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [status, setStatus] = useState<'loading' | 'ready_to_start' | 'ready' | 'error'>('loading');
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [errorKind, setErrorKind] = useState<'network' | 'renderer'>('renderer');
   const [retryNonce, setRetryNonce] = useState<number>(0);
@@ -153,7 +153,8 @@ export const SlotGame: React.FC<SlotGameProps> = ({
       .then(() => {
         window.clearInterval(watchdogId);
         if (!cancelled) {
-          setStatus('ready');
+          setLoadProgress(100);
+          setStatus('ready_to_start');
           engine.setBalanceCents(balanceRef.current);
         }
       })
@@ -184,32 +185,74 @@ export const SlotGame: React.FC<SlotGameProps> = ({
     engineRef.current?.setMuted(!player.soundEnabled);
   }, [player.soundEnabled]);
 
+  const handleStartGame = () => {
+    engineRef.current?.unlockAudio();
+    setStatus('ready');
+    window.requestAnimationFrame(() => {
+      engineRef.current?.refreshViewport();
+    });
+  };
+
   return (
     <section
-      className="fixed inset-0 z-30 w-full h-full flex items-center justify-center overflow-hidden overscroll-none select-none touch-manipulation bg-[#220206]"
+      className="fixed inset-0 z-30 w-full h-full flex items-center justify-center overflow-hidden overscroll-none select-none touch-manipulation bg-[#09020f]"
       aria-label="Palco de jogo Fortune Tiger em PixiJS"
     >
-      <div className="relative w-full h-full overflow-hidden bg-[#220206]">
+      <div className="relative w-full h-full overflow-hidden bg-[#09020f]">
         <div ref={hostRef} className="w-full h-full" />
 
-        {status === 'loading' && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#220206] text-[#ffd55a] px-8">
-            <div className="w-10 h-10 rounded-full border-2 border-[#ffd55a]/30 border-t-[#ffd55a] animate-spin" />
-            <p
-              className="text-base sm:text-lg font-bold tracking-wide text-center"
-              style={{ fontFamily: 'Cinzel, serif' }}
-            >
-              Carregando Fortune Tiger...
-            </p>
-            <div className="w-44 h-1.5 rounded-full bg-[#4a0b12] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-[#ffd55a] transition-all duration-200"
-                style={{ width: `${Math.max(8, loadProgress)}%` }}
+        {(status === 'loading' || status === 'ready_to_start') && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#09020f] overflow-hidden [container-type:size]">
+            {/* Ambient blurred extension for ultrawide/landscape screens */}
+            <img
+              src="/assets/aistudio/1796951485377_26247bb1.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 brightness-90 pointer-events-none select-none"
+            />
+
+            {/* Active 672x1370 artwork frame (clips baked black bottom strip) filling 100% screen on portrait/mobile */}
+            <div className="relative w-[min(100cqw,calc(100cqh*672/1370))] [@media(max-aspect-ratio:78/100)]:w-[max(100cqw,calc(100cqh*672/1370))] [@media(min-aspect-ratio:78/100)]:[mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] aspect-[672/1370] overflow-hidden select-none">
+              <img
+                src="/assets/aistudio/1796951485377_26247bb1.jpg"
+                alt="Fortune Tiger"
+                className="absolute top-0 left-0 w-full h-[108.98%] max-w-none object-fill pointer-events-none select-none"
               />
+
+              {status === 'loading' && (
+                <>
+                  {/* Loading track & animated progress fill seated cleanly between tagline and footer notice */}
+                  <div className="absolute top-[74.82%] left-[20.68%] w-[58.48%] h-[1.61%] rounded-full bg-[#16051c]/90 border border-[#ffd55a]/35 p-[2px] shadow-[0_2px_10px_rgba(0,0,0,0.75)] overflow-hidden pointer-events-none">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#f59e0b] via-[#fde047] to-[#4ade80] shadow-[0_0_10px_rgba(253,224,71,0.85)] transition-[width] duration-200"
+                      style={{ width: `${Math.max(4, loadProgress)}%` }}
+                    />
+                  </div>
+
+                  {/* Dynamic percentage readout */}
+                  <div className="absolute top-[77.23%] left-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-none">
+                    <span className="text-[clamp(11px,3.2cqw,14px)] font-semibold text-white tracking-tight leading-none whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+                      Carregando [{loadProgress}%]
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {status === 'ready_to_start' && (
+                <button
+                  type="button"
+                  onClick={handleStartGame}
+                  aria-label="Começar Fortune Tiger"
+                  className="absolute top-[73.14%] left-1/2 -translate-x-1/2 w-[56%] aspect-[896/209] overflow-hidden cursor-pointer active:scale-95 hover:brightness-110 transition-all drop-shadow-[0_8px_18px_rgba(168,26,184,0.55)] focus:outline-none"
+                >
+                  <img
+                    src="/assets/aistudio/1000379650_0102b603.png"
+                    alt="Começar"
+                    className="absolute w-[228.57%] h-[244.98%] -left-[64.29%] -top-[72.25%] max-w-none pointer-events-none select-none"
+                  />
+                </button>
+              )}
             </div>
-            <span className="text-xs font-semibold text-[#fde68a]/80">
-              {loadProgress}%
-            </span>
           </div>
         )}
 

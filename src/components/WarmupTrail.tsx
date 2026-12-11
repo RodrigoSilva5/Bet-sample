@@ -39,15 +39,15 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
   return (
     <section className="w-full rounded-2xl bg-surface-container-low border border-outline-variant p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-secondary-container/15 border border-secondary-container/40 text-secondary flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-primary/35 text-primary flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[20px]">local_fire_department</span>
           </div>
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <h3 className="font-sora text-[15px] font-bold text-on-surface leading-tight">
               Trilha de 7 Dias · {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias jogados
             </h3>
-            <span className="font-space text-[12px] text-on-surface-variant">
+            <span className="font-space text-[12px] text-on-surface-variant leading-snug">
               {player.firstDepositClaimed
                 ? `Acelerador ativo: -${streak.rolloverDiscountPct}% no rollover · Dia ${mission.day} de 7`
                 : 'Jogue em 7 dias distintos + 100% do rollover para liberar o saque do bônus'}
@@ -55,7 +55,7 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
           </div>
         </div>
 
-        <span className="font-space text-[12px] font-bold text-secondary tabular-nums whitespace-nowrap">
+        <span className="font-space text-[12px] font-bold text-primary tabular-nums whitespace-nowrap">
           +{formatBRL(mission.bonusRewardCents)} · -{mission.rolloverBoostPct}% Rollover
         </span>
       </div>
@@ -71,16 +71,16 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
               key={item.day}
               className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center text-center border transition-colors ${
                 isClaimed
-                  ? 'bg-secondary-container/20 border-secondary-container text-secondary'
+                  ? 'bg-primary-container/20 border-primary text-primary'
                   : isCurrent
-                  ? 'bg-primary-container/15 border-primary-container text-on-surface'
-                  : 'bg-surface-container-lowest border-outline-variant/60 text-outline'
+                    ? 'bg-primary-container/10 border-primary/70 text-primary'
+                    : 'bg-surface-container-lowest border-outline-variant/80 text-on-surface-variant'
               }`}
             >
               <span className="font-space text-[10px] font-bold whitespace-nowrap">
                 Dia {item.day}
               </span>
-              <span className="material-symbols-outlined text-[16px] mt-0.5">
+              <span className="material-symbols-outlined text-[15px] mt-0.5">
                 {isClaimed ? 'check_circle' : isCurrent ? 'bolt' : 'lock'}
               </span>
               <span className="font-space text-[9px] font-semibold tabular-nums mt-0.5 whitespace-nowrap">
@@ -92,17 +92,17 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
       </div>
 
       {/* Current Day Mission Bar & Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-outline-variant/50">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1.5 border-t border-outline-variant/60">
         <div className="flex flex-col gap-1.5 flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 text-[12px] font-space">
             <span className="font-semibold text-on-surface truncate">
               Missão: {mission.description}
             </span>
-            <span className="font-bold text-secondary tabular-nums shrink-0">{progressLabel}</span>
+            <span className="font-bold text-primary tabular-nums shrink-0">{progressLabel}</span>
           </div>
-          <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden border border-outline-variant/50">
             <div
-              className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-secondary-fixed-dim via-primary-container to-primary rounded-full transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -121,12 +121,12 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
                     onOpenDeposit();
                   }
                 }}
-                className="h-11 px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition-transform cursor-pointer"
+                className="h-11 px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-transform cursor-pointer"
               >
                 {isAuthenticated ? 'Depositar p/ Acelerar' : 'Salvar & Depositar'}
               </button>
             ) : (
-              <span className="h-11 px-4 rounded-xl bg-surface-container-high text-secondary font-space text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <span className="h-11 px-4 rounded-xl bg-surface-container-high border border-primary/30 text-primary font-space text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <span className="material-symbols-outlined text-[16px]">verified</span>
                 Dia {mission.day} Resgatado
               </span>
@@ -139,10 +139,10 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
                 sound.playClick();
                 onClaimDay();
               }}
-              className={`h-11 px-4 rounded-xl font-space text-[12px] font-bold whitespace-nowrap shrink-0 transition-all ${
+              className={`h-11 px-4 rounded-xl font-space text-[12px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
                 isGoalMet
-                  ? 'bg-secondary-container hover:bg-secondary text-on-secondary cursor-pointer active:scale-95 shadow-[0_8px_20px_rgba(245,158,11,0.3)]'
-                  : 'bg-surface-container-high text-outline cursor-not-allowed'
+                  ? 'bg-primary-container hover:bg-primary-fixed-dim text-on-primary cursor-pointer active:scale-95 shadow-[0_8px_20px_rgba(245,185,56,0.28)]'
+                  : 'bg-surface-container-high text-on-surface-variant border border-outline-variant/60 cursor-not-allowed'
               }`}
             >
               {isGoalMet ? `Resgatar Dia ${mission.day}` : compact ? 'Em Progresso' : 'Jogue para Desbloquear'}

@@ -623,6 +623,17 @@ export class FortuneTigerEngine {
     this.syncSoundVisuals();
   }
 
+  public unlockAudio(): void {
+    if (this.destroyed) return;
+    this.sound.playClick();
+    this.sound.unlockFromGesture();
+  }
+
+  public refreshViewport(): void {
+    if (this.destroyed) return;
+    this.resizeStage();
+  }
+
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;

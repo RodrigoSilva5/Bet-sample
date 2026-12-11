@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ActiveTab, GameId, PlayerState, LedgerTransaction, UserAccount } from './types/casino';
 import { Header } from './components/Header';
-import { BottomNav } from './components/BottomNav';
+import { BottomNav, BottomNavKey } from './components/BottomNav';
 import { HomeLobby } from './components/HomeLobby';
+import { MenuDrawer } from './components/MenuDrawer';
 import { CrashArena } from './components/CrashArena';
 import { MinesGame } from './components/MinesGame';
 import { DiceGame } from './components/DiceGame';
 import { SlotGame } from './components/SlotGame';
+import { ThemedSlotGame } from './components/ThemedSlotGame';
 import { PlinkoGame } from './components/PlinkoGame';
 import { WalletView } from './components/WalletView';
 import { DepositModal } from './components/DepositModal';
@@ -192,6 +194,8 @@ export default function App() {
   const [pwaModalOpen, setPwaModalOpen] = useState<boolean>(false);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [analyticsModalOpen, setAnalyticsModalOpen] = useState<boolean>(false);
+  const [menuDrawerOpen, setMenuDrawerOpen] = useState<boolean>(false);
+  const [searchFocusNonce, setSearchFocusNonce] = useState<number>(0);
   const [auditToken, setAuditToken] = useState<string | null>(null);
   const [_testAccountToken, setTestAccountToken] = useState<string | null>(null);
 
@@ -739,6 +743,8 @@ export default function App() {
     activeGame !== 'crash' &&
     activeGame !== 'spaceman' &&
     activeGame !== 'aviator' &&
+    activeGame !== 'fortune-rabbit' &&
+    activeGame !== 'gates-olympus' &&
     activeGame !== 'plinko';
 
   useEffect(() => {
@@ -756,6 +762,18 @@ export default function App() {
 
   const isWideView =
     (activeTab === 'home' && !activeGame) || activeTab === 'wallet' || activeTab === 'live';
+
+  const handleExploreFocus = () => {
+    setActiveTab('home');
+    setActiveGame(null);
+    setSearchFocusNonce((n) => n + 1);
+  };
+
+  const activeBottomNavKey: BottomNavKey = menuDrawerOpen
+    ? 'menu'
+    : activeTab === 'wallet'
+      ? 'promos'
+      : 'cassino';
 
   return (
     <div
@@ -781,6 +799,7 @@ export default function App() {
             setActiveTab('home');
             setActiveGame(null);
           }}
+          onExplore={handleExploreFocus}
         />
       )}
 
@@ -825,6 +844,7 @@ export default function App() {
             <HomeLobby
               isAuthenticated={isAuthenticated}
               player={player}
+              searchFocusNonce={searchFocusNonce}
               onSelectGame={handleSelectGame}
               onOpenDeposit={handleOpenDeposit}
               onOpenAuth={() => openAuth('register')}
@@ -899,6 +919,15 @@ export default function App() {
                 setActiveGame(null);
                 setActiveTab('home');
               }}
+            />
+          ) : null}
+
+          {activeGame === 'fortune-rabbit' || activeGame === 'gates-olympus' ? (
+            <ThemedSlotGame
+              theme={activeGame}
+              player={gamePlayer}
+              onUpdateBalance={handleUpdateBalance}
+              onRequireDeposit={handleRequireDeposit}
             />
           ) : null}
 
@@ -1017,7 +1046,28 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation (Mobile, hidden during fullscreen 9:16 Fortune Tiger) */}
-      {!isSlotView && <BottomNav activeTab={activeTab} onSelectTab={handleTabChange} />}
+      {!isSlotView && (
+        <BottomNav
+          activeKey={activeBottomNavKey}
+          onOpenMenu={() => setMenuDrawerOpen(true)}
+          onExplore={handleExploreFocus}
+          onSelectTab={handleTabChange}
+        />
+      )}
+
+      <MenuDrawer
+        isOpen={menuDrawerOpen}
+        isAuthenticated={isAuthenticated}
+        player={player}
+        onClose={() => setMenuDrawerOpen(false)}
+        onSelectTab={handleTabChange}
+        onSelectGame={handleSelectGame}
+        onExplore={handleExploreFocus}
+        onOpenAuth={(mode) => openAuth(mode)}
+        onOpenDeposit={handleOpenDeposit}
+        onOpenInstall={() => setPwaModalOpen(true)}
+        onToggleSound={handleToggleSound}
+      />
 
       {/* First Win Guest Celebration Modal */}
       <WelcomeWinModal

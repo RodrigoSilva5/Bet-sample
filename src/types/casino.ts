@@ -1,6 +1,16 @@
 export type ActiveTab = 'home' | 'slots' | 'crash' | 'live' | 'wallet';
 
-export type GameId = 'crash' | 'mines' | 'dice' | 'slot' | 'spaceman' | 'aviator' | 'fortune-tiger' | 'plinko';
+export type GameId =
+  | 'crash'
+  | 'mines'
+  | 'dice'
+  | 'slot'
+  | 'spaceman'
+  | 'aviator'
+  | 'fortune-tiger'
+  | 'fortune-rabbit'
+  | 'gates-olympus'
+  | 'plinko';
 
 export interface WarmupStreakState {
   currentDay: number; // 1 to 7

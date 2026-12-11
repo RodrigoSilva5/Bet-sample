@@ -71,8 +71,8 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
   return (
     <div className="fixed top-18 inset-x-4 z-[100] max-w-sm mx-auto flex flex-col gap-2 pointer-events-none">
       {toasts.map((toast) => {
-        let borderClass = 'border-primary-container/40 bg-surface-container/95';
-        let glowClass = 'shadow-[0_12px_28px_rgba(225,29,72,0.3)]';
+        let borderClass = 'border-primary/40 bg-surface-container/95';
+        let glowClass = 'shadow-[0_12px_28px_rgba(245,185,56,0.22)]';
         let iconColor = 'text-primary-container';
         let iconName = 'check_circle';
 
@@ -88,7 +88,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
           iconName = 'warning';
         } else if (toast.type === 'info') {
           borderClass = 'border-primary/30 bg-surface-container/95';
-          glowClass = 'shadow-[0_12px_28px_rgba(245,158,11,0.25)]';
+          glowClass = 'shadow-[0_12px_28px_rgba(245,185,56,0.2)]';
           iconColor = 'text-primary';
           iconName = 'bolt';
         }
@@ -120,7 +120,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
                     toast.onAction?.();
                     onDismiss(toast.id);
                   }}
-                  className="mt-2 self-start px-3 py-1 rounded-full bg-primary-container text-on-primary font-space text-[10px] font-bold uppercase tracking-wider shadow-[0_0_10px_rgba(225,29,72,0.4)] active:scale-95 transition-transform"
+                  className="mt-2 self-start px-3 py-1 rounded-full bg-primary-container text-on-primary font-space text-[10px] font-bold uppercase tracking-wider shadow-[0_0_10px_rgba(245,185,56,0.35)] active:scale-95 transition-transform"
                 >
                   {toast.actionLabel}
                 </button>
