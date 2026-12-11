@@ -705,6 +705,7 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: GameId) => {
+    sound.playClick();
     setActiveGame(gameId);
     if (gameId === 'crash' || gameId === 'spaceman' || gameId === 'aviator') {
       setActiveTab('crash');
@@ -716,6 +717,9 @@ export default function App() {
   };
 
   const handleTabChange = (tab: ActiveTab) => {
+    if (tab === 'slots') {
+      sound.playClick();
+    }
     setActiveTab(tab);
     if (tab === 'home') {
       setActiveGame(null);
@@ -737,13 +741,26 @@ export default function App() {
     activeGame !== 'aviator' &&
     activeGame !== 'plinko';
 
+  useEffect(() => {
+    if (!isSlotView) return;
+    window.scrollTo(0, 0);
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+    };
+  }, [isSlotView]);
+
   const isWideView =
     (activeTab === 'home' && !activeGame) || activeTab === 'wallet' || activeTab === 'live';
 
   return (
     <div
       className={`${
-        isSlotView ? 'h-dvh overflow-hidden overscroll-none' : 'min-h-screen'
+        isSlotView ? 'fixed inset-0 overflow-hidden overscroll-none' : 'min-h-screen'
       } w-full text-on-surface flex flex-col font-space text-[14px] antialiased selection:bg-primary-container selection:text-on-primary relative`}
     >
       {/* Toast Notification Container */}
@@ -770,7 +787,7 @@ export default function App() {
       {/* Main Content Area */}
       <main
         className={`flex flex-col relative w-full ${
-          isSlotView ? 'h-dvh w-full overflow-hidden overscroll-none bg-[#140204]' : 'pt-14 min-h-screen'
+          isSlotView ? 'h-full w-full flex-1 overflow-hidden overscroll-none bg-[#220206]' : 'pt-14 min-h-screen'
         }`}
       >
         <div
@@ -778,7 +795,7 @@ export default function App() {
             isWideView
               ? 'max-w-6xl px-4'
               : isSlotView
-                ? 'w-full h-dvh flex-1 min-h-0 overflow-hidden'
+                ? 'w-full h-full flex-1 min-h-0 overflow-hidden'
                 : 'max-w-md'
           } mx-auto w-full flex flex-col`}
         >

@@ -45,6 +45,17 @@ export interface EnvelopeSpriteSequenceResult {
   height: number;
 }
 
+export interface GoldFooterOrnamentsResult {
+  leftTexture: Texture;
+  centerTexture: Texture;
+  rightTexture: Texture;
+  leftSize: { width: number; height: number };
+  centerSize: { width: number; height: number };
+  rightSize: { width: number; height: number };
+  centerHoleNorm: { x: number; y: number };
+  centerHoleDiam: { x: number; y: number };
+}
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
@@ -651,7 +662,12 @@ export async function processGameAssetTexture(
     }
 
     if (mode === 'crimsonFooterPanelOnly') {
-      // Slice off the top 23.5% redundant red banner bar from crimson_footer_ui so grades_colunas' integrated banner sits directly above the clean burgundy control deck
+      const hasNativeAlpha = data[3] < 20 && data[(w - 1) * 4 + 3] < 20;
+      if (hasNativeAlpha) {
+        const cropped = cropCanvasToOpaqueBounds(canvas, data, w, h, 16, 0);
+        return cacheAndReturn(cropped.canvas);
+      }
+      // Legacy fallback: slice off the top 23.5% redundant red banner bar
       const startY = Math.floor(h * 0.235);
       const outH = Math.max(1, h - startY);
       const out = document.createElement('canvas');
@@ -2048,6 +2064,187 @@ export async function processSymbolSpriteSheet2x4(
     textures[key] = textureFromCanvas(out);
   }
 
-  symbolSheetCache.set(url, cachedCanvases);
+    symbolSheetCache.set(url, cachedCanvases);
   return textures;
+}
+
+interface GoldFooterCacheEntry {
+  leftCanvas: HTMLCanvasElement;
+  centerCanvas: HTMLCanvasElement;
+  rightCanvas: HTMLCanvasElement;
+  centerHoleNorm: { x: number; y: number };
+  centerHoleDiam: { x: number; y: number };
+}
+
+const goldFooterCache = new Map<string, GoldFooterCacheEntry>();
+
+function cropRegionToOpaqueCanvas(
+  srcCanvas: HTMLCanvasElement,
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  x0: number,
+  x1: number,
+  alphaThreshold = 16
+): { canvas: HTMLCanvasElement; minX: number; minY: number; cw: number; ch: number } {
+  let minX = x1;
+  let maxX = x0;
+  let minY = h;
+  let maxY = 0;
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    for (let x = x0; x <= x1; x++) {
+      if (data[(rowOff + x) * 4 + 3] > alphaThreshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) {
+    minX = x0;
+    maxX = x1;
+    minY = 0;
+    maxY = h - 1;
+  }
+  const cw = Math.max(1, maxX - minX + 1);
+  const ch = Math.max(1, maxY - minY + 1);
+  const out = document.createElement('canvas');
+  out.width = cw;
+  out.height = ch;
+  const outCtx = out.getContext('2d');
+  if (outCtx) {
+    outCtx.drawImage(srcCanvas, minX, minY, cw, ch, 0, 0, cw, ch);
+  }
+  return { canvas: out, minX, minY, cw, ch };
+}
+
+export async function processGoldFooterOrnaments(
+  url: string
+): Promise<GoldFooterOrnamentsResult> {
+  const cached = goldFooterCache.get(url);
+  if (cached) {
+    return {
+      leftTexture: textureFromCanvas(cached.leftCanvas),
+      centerTexture: textureFromCanvas(cached.centerCanvas),
+      rightTexture: textureFromCanvas(cached.rightCanvas),
+      leftSize: { width: cached.leftCanvas.width, height: cached.leftCanvas.height },
+      centerSize: { width: cached.centerCanvas.width, height: cached.centerCanvas.height },
+      rightSize: { width: cached.rightCanvas.width, height: cached.rightCanvas.height },
+      centerHoleNorm: cached.centerHoleNorm,
+      centerHoleDiam: cached.centerHoleDiam,
+    };
+  }
+
+  const { canvas, imageData } = await loadImageData(url);
+  await yieldToMainThread();
+  const { data, width: w, height: h } = imageData;
+
+  const colHasOpaque = (x: number): boolean => {
+    for (let y = 0; y < h; y++) {
+      if (data[(y * w + x) * 4 + 3] > 16) return true;
+    }
+    return false;
+  };
+
+  let splitL = Math.floor(w * 0.354);
+  for (let x = Math.floor(w * 0.28); x <= Math.floor(w * 0.42); x++) {
+    if (!colHasOpaque(x)) {
+      splitL = x;
+      break;
+    }
+  }
+
+  let splitR = Math.floor(w * 0.652);
+  for (let x = Math.floor(w * 0.72); x >= Math.floor(w * 0.58); x--) {
+    if (!colHasOpaque(x)) {
+      splitR = x;
+      break;
+    }
+  }
+
+  const left = cropRegionToOpaqueCanvas(canvas, data, w, h, 0, Math.max(1, splitL - 1));
+  const center = cropRegionToOpaqueCanvas(
+    canvas,
+    data,
+    w,
+    h,
+    Math.min(w - 2, splitL + 1),
+    Math.max(splitL + 2, splitR - 1)
+  );
+  const right = cropRegionToOpaqueCanvas(canvas, data, w, h, Math.min(w - 1, splitR + 1), w - 1);
+
+  // Measure the transparent circular cutout inside the center tiger bezel
+  const cxAbs = Math.floor(center.minX + center.cw * 0.5);
+  let holeTopAbs = -1;
+  let holeBotAbs = -1;
+  for (let y = center.minY; y < center.minY + center.ch; y++) {
+    if (data[(y * w + cxAbs) * 4 + 3] > 180) {
+      for (let y2 = y + 1; y2 < center.minY + center.ch; y2++) {
+        if (data[(y2 * w + cxAbs) * 4 + 3] < 20) {
+          holeTopAbs = y2;
+          for (let y3 = y2; y3 < center.minY + center.ch; y3++) {
+            if (data[(y3 * w + cxAbs) * 4 + 3] > 20) {
+              holeBotAbs = y3 - 1;
+              break;
+            }
+          }
+          break;
+        }
+      }
+      break;
+    }
+  }
+
+  let holeLeftAbs = cxAbs - Math.floor(center.cw * 0.3);
+  let holeRightAbs = cxAbs + Math.floor(center.cw * 0.3);
+  if (holeTopAbs >= 0 && holeBotAbs > holeTopAbs) {
+    const midYAbs = Math.floor((holeTopAbs + holeBotAbs) * 0.5);
+    for (let x = cxAbs; x >= center.minX; x--) {
+      if (data[(midYAbs * w + x) * 4 + 3] > 20) {
+        holeLeftAbs = x + 1;
+        break;
+      }
+    }
+    for (let x = cxAbs; x < center.minX + center.cw; x++) {
+      if (data[(midYAbs * w + x) * 4 + 3] > 20) {
+        holeRightAbs = x - 1;
+        break;
+      }
+    }
+  } else {
+    holeTopAbs = center.minY + Math.floor(center.ch * 0.1);
+    holeBotAbs = center.minY + Math.floor(center.ch * 0.8);
+  }
+
+  const holeCxLocal = (holeLeftAbs + holeRightAbs) * 0.5 - center.minX;
+  const holeCyLocal = (holeTopAbs + holeBotAbs) * 0.5 - center.minY;
+  const centerHoleNorm = {
+    x: holeCxLocal / center.cw,
+    y: holeCyLocal / center.ch,
+  };
+  const centerHoleDiam = {
+    x: Math.max(1, holeRightAbs - holeLeftAbs + 1),
+    y: Math.max(1, holeBotAbs - holeTopAbs + 1),
+  };
+
+  goldFooterCache.set(url, {
+    leftCanvas: left.canvas,
+    centerCanvas: center.canvas,
+    rightCanvas: right.canvas,
+    centerHoleNorm,
+    centerHoleDiam,
+  });
+
+  return {
+    leftTexture: textureFromCanvas(left.canvas),
+    centerTexture: textureFromCanvas(center.canvas),
+    rightTexture: textureFromCanvas(right.canvas),
+    leftSize: { width: left.cw, height: left.ch },
+    centerSize: { width: center.cw, height: center.ch },
+    rightSize: { width: right.cw, height: right.ch },
+    centerHoleNorm,
+    centerHoleDiam,
+  };
 }

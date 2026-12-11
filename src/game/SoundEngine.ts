@@ -90,9 +90,10 @@ export class SoundEngine {
     if (typeof window === 'undefined' || this.destroyed) return;
     if (!this.gestureBound) {
       this.gestureBound = true;
-      window.addEventListener('pointerdown', this.handleFirstUserGesture, { passive: true });
-      window.addEventListener('touchstart', this.handleFirstUserGesture, { passive: true });
-      window.addEventListener('keydown', this.handleFirstUserGesture, { passive: true });
+      window.addEventListener('pointerdown', this.handleFirstUserGesture, { capture: true, passive: true });
+      window.addEventListener('touchstart', this.handleFirstUserGesture, { capture: true, passive: true });
+      window.addEventListener('click', this.handleFirstUserGesture, { capture: true, passive: true });
+      window.addEventListener('keydown', this.handleFirstUserGesture, { capture: true, passive: true });
     }
     if (!this.visibilityBound && typeof document !== 'undefined') {
       this.visibilityBound = true;
@@ -103,9 +104,10 @@ export class SoundEngine {
   private unbindGestureListeners(): void {
     if (typeof window === 'undefined' || !this.gestureBound) return;
     this.gestureBound = false;
-    window.removeEventListener('pointerdown', this.handleFirstUserGesture);
-    window.removeEventListener('touchstart', this.handleFirstUserGesture);
-    window.removeEventListener('keydown', this.handleFirstUserGesture);
+    window.removeEventListener('pointerdown', this.handleFirstUserGesture, true);
+    window.removeEventListener('touchstart', this.handleFirstUserGesture, true);
+    window.removeEventListener('click', this.handleFirstUserGesture, true);
+    window.removeEventListener('keydown', this.handleFirstUserGesture, true);
   }
 
   private handleFirstUserGesture = (): void => {
@@ -121,6 +123,44 @@ export class SoundEngine {
       this.resumeContextAndBgm();
     }
   };
+
+  public startBgmOnLaunch(): void {
+    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || typeof window === 'undefined') {
+      return;
+    }
+
+    const ctx = this.ensureGraph(true);
+    if (ctx) {
+      // Preload & decode theme track immediately so playback begins with zero delay
+      void this.loadBgmBuffer(ctx);
+      if (ctx.state === 'running') {
+        this.unlocked = true;
+        this.unbindGestureListeners();
+        void this.ensureBgmPlaying();
+        return;
+      }
+
+      ctx.resume()
+        .then(() => {
+          if (this.destroyed || this.muted || this.bgmVolume <= 0.001) return;
+          if (ctx.state === 'running') {
+            this.unlocked = true;
+            this.unbindGestureListeners();
+            void this.ensureBgmPlaying();
+          } else {
+            this.startBgmFallbackAudio();
+          }
+        })
+        .catch(() => {
+          if (!this.destroyed && !this.muted && this.bgmVolume > 0.001) {
+            this.startBgmFallbackAudio();
+          }
+        });
+      return;
+    }
+
+    this.startBgmFallbackAudio();
+  }
 
   public unlockFromGesture(): void {
     if (this.destroyed || typeof window === 'undefined') return;
@@ -342,10 +382,20 @@ export class SoundEngine {
     return this.bgmLoadPromise;
   }
 
+  private stopBgmFallbackEl(): void {
+    if (this.bgmFallbackEl) {
+      try {
+        this.bgmFallbackEl.pause();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   private async ensureBgmPlaying(): Promise<void> {
     if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || !this.unlocked) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (this.bgmIsPlaying) return;
+    if (this.bgmSource) return;
 
     const ctx = this.ensureGraph(true);
     if (!ctx || !this.bgmBus) return;
@@ -358,13 +408,20 @@ export class SoundEngine {
       }
     }
 
-    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || this.bgmIsPlaying) return;
+    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || this.bgmSource) return;
 
     const buffer = await this.loadBgmBuffer(ctx);
-    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || this.bgmIsPlaying) return;
+    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || this.bgmSource) return;
 
     if (buffer) {
       try {
+        // Carry over playback offset if HTMLAudio fallback had already started, then stop fallback cleanly
+        const fallbackTime =
+          this.bgmFallbackEl && !this.bgmFallbackEl.paused
+            ? this.bgmFallbackEl.currentTime
+            : 0;
+        this.stopBgmFallbackEl();
+
         const src = ctx.createBufferSource();
         src.buffer = buffer;
         src.loop = true;
@@ -374,15 +431,23 @@ export class SoundEngine {
         src.loopEnd = loopEnd;
         src.connect(this.bgmBus);
 
-        // Smooth fade-in from zero
+        const startOffset =
+          fallbackTime > 0 && fallbackTime < loopEnd
+            ? fallbackTime
+            : 0;
+
+        // Smooth fade-in from zero starting from the beginning of the track
         this.bgmBus.gain.cancelScheduledValues(ctx.currentTime);
-        this.bgmBus.gain.setValueAtTime(0.0001, ctx.currentTime);
+        this.bgmBus.gain.setValueAtTime(
+          startOffset > 0 ? Math.max(0.0001, this.bgmVolume * this.bgmDuckFactor) : 0.0001,
+          ctx.currentTime
+        );
         this.bgmBus.gain.linearRampToValueAtTime(
           this.bgmVolume * this.bgmDuckFactor,
-          ctx.currentTime + 0.55
+          ctx.currentTime + (startOffset > 0 ? 0.08 : 0.45)
         );
 
-        src.start(0, loopStart);
+        src.start(0, startOffset);
         src.onended = () => {
           if (this.bgmSource === src) {
             this.bgmSource = null;
@@ -397,11 +462,20 @@ export class SoundEngine {
       }
     }
 
-    this.startBgmFallbackAudio();
+    if (!this.bgmIsPlaying) {
+      this.startBgmFallbackAudio();
+    }
   }
 
   private startBgmFallbackAudio(): void {
-    if (this.destroyed || this.muted || this.bgmVolume <= 0.001 || typeof Audio === 'undefined') {
+    if (
+      this.destroyed ||
+      this.muted ||
+      this.bgmVolume <= 0.001 ||
+      this.bgmSource ||
+      this.bgmIsPlaying ||
+      typeof Audio === 'undefined'
+    ) {
       return;
     }
     try {
@@ -414,19 +488,20 @@ export class SoundEngine {
       const el = this.bgmFallbackEl;
       el.volume = clamp01(this.bgmVolume * this.bgmDuckFactor);
       el.muted = this.muted;
-      if (el.currentTime < BGM_LOOP_START_SEC) {
-        try {
-          el.currentTime = BGM_LOOP_START_SEC;
-        } catch {
-          // Ignore seek errors before metadata loads
-        }
-      }
       el.play()
         .then(() => {
+          if (this.destroyed || this.muted || this.bgmSource) {
+            this.stopBgmFallbackEl();
+            return;
+          }
+          this.unlocked = true;
+          this.unbindGestureListeners();
           this.bgmIsPlaying = true;
         })
         .catch(() => {
-          this.bgmIsPlaying = false;
+          if (!this.bgmSource) {
+            this.bgmIsPlaying = false;
+          }
         });
     } catch {
       // Ignore fallback audio errors

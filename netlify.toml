@@ -3,7 +3,7 @@
   publish = "dist"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
   NPM_FLAGS = "--legacy-peer-deps"
 
 [functions]
@@ -127,11 +127,22 @@
     Content-Type = "application/manifest+json; charset=utf-8"
     Cache-Control = "public, max-age=0, must-revalidate"
 
-# Assets estáticos com hash de versão: Cache longo imutável para velocidade máxima
+# Assets estáticos gerados pelo Vite (com hash de versão): Cache longo imutável
 [[headers]]
   for = "/assets/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# Assets de mídia/jogo sem hash no nome: Cache curto com revalidação para refletir atualizações imediatamente
+[[headers]]
+  for = "/assets/game-opt/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
+
+[[headers]]
+  for = "/assets/aistudio/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
 
 # Cabeçalhos globais de segurança e compatibilidade
 [[headers]]
