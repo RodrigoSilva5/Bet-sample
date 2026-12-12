@@ -412,7 +412,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         {/* Current Balance Mini HUD */}
         <div className="flex items-center justify-between px-4 py-2 rounded-full bg-surface-container-lowest/80 shadow-[inset_0_1px_1px_0_rgba(255,255,255,0.06)] border border-surface-container-highest/30">
           <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-[18px]">account_balance_wallet</span>
+            <span className="material-symbols-outlined text-primary text-[18px]">wallet</span>
             <span className="font-space text-[12px] text-on-surface-variant">Saldo Disponível:</span>
           </div>
           <span className="font-sora text-[15px] text-primary font-bold tabular-nums">

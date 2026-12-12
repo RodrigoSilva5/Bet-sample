@@ -5,11 +5,7 @@ import { BottomNav, BottomNavKey } from './components/BottomNav';
 import { HomeLobby } from './components/HomeLobby';
 import { MenuDrawer } from './components/MenuDrawer';
 import { CrashArena } from './components/CrashArena';
-import { MinesGame } from './components/MinesGame';
-import { DiceGame } from './components/DiceGame';
 import { SlotGame } from './components/SlotGame';
-import { ThemedSlotGame } from './components/ThemedSlotGame';
-import { PlinkoGame } from './components/PlinkoGame';
 import { WalletView } from './components/WalletView';
 import { DepositModal } from './components/DepositModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
@@ -18,6 +14,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { WelcomeWinModal } from './components/WelcomeWinModal';
 import { AnalyticsAuditModal } from './components/AnalyticsAuditModal';
 import { ToastContainer, ToastItem } from './components/Toast';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { formatBRL } from './utils/provablyFair';
 import { sound } from './utils/audio';
 import { checkPixStatus } from './services/panteraPay';
@@ -376,12 +373,13 @@ export default function App() {
     newPlayableCents: number,
     logItem?: { type: 'bet' | 'win'; amountCents: number; game: string }
   ) => {
-    const currentPlayable = player.realBalanceCents + player.bonusBalanceCents;
+    const basePlayer = playerRef.current;
+    const currentPlayable = basePlayer.realBalanceCents + basePlayer.bonusBalanceCents;
     const clampedTarget = Math.max(0, newPlayableCents);
     const delta = clampedTarget - currentPlayable;
 
-    let nextReal = player.realBalanceCents;
-    let nextBonus = player.bonusBalanceCents;
+    let nextReal = basePlayer.realBalanceCents;
+    let nextBonus = basePlayer.bonusBalanceCents;
 
     if (delta < 0) {
       const spend = Math.abs(delta);
@@ -395,14 +393,14 @@ export default function App() {
     } else if (delta > 0) {
       // Guest/bonus-only play keeps promotional winnings in bonusBalance until converted via rollover;
       // real-money deposits & real play credit realBalanceCents.
-      if (!isAuthenticated || (!player.firstDepositClaimed && player.realBalanceCents === 0)) {
+      if (!isAuthenticated || (!basePlayer.firstDepositClaimed && basePlayer.realBalanceCents === 0)) {
         nextBonus += delta;
       } else {
         nextReal += delta;
       }
     }
 
-    let nextStreak = player.warmupStreak;
+    let nextStreak = basePlayer.warmupStreak;
     let triggerFirstWinCelebration = false;
 
     if (logItem?.type === 'bet') {
@@ -422,8 +420,8 @@ export default function App() {
     }
 
     const distinctDaysPlayed = getDistinctDaysPlayed(nextStreak);
-    let nextRolloverWagered = player.rolloverWageredCents || 0;
-    const rolloverTarget = player.rolloverTargetCents || 0;
+    let nextRolloverWagered = basePlayer.rolloverWageredCents || 0;
+    const rolloverTarget = basePlayer.rolloverTargetCents || 0;
     let unlockedBonus = false;
     let remainingDaysAfterRollover = 0;
 
@@ -439,7 +437,7 @@ export default function App() {
 
         // Only convert bonus into real withdrawable cash once registered, 1st deposit done,
         // 100% of rollover met, AND played on at least 7 distinct calendar days.
-        if (isAuthenticated && player.firstDepositClaimed && nowRolloverMet) {
+        if (isAuthenticated && basePlayer.firstDepositClaimed && nowRolloverMet) {
           if (distinctDaysPlayed >= REQUIRED_DAYS_FOR_WITHDRAWAL) {
             nextReal += nextBonus;
             nextBonus = 0;
@@ -461,14 +459,16 @@ export default function App() {
       triggerFirstWinCelebration = true;
     }
 
-    setPlayer((prev) => ({
-      ...prev,
+    const nextPlayerSnapshot: PlayerState = {
+      ...basePlayer,
       realBalanceCents: nextReal,
       bonusBalanceCents: nextBonus,
       rolloverWageredCents: unlockedBonus ? 0 : nextRolloverWagered,
-      rolloverTargetCents: unlockedBonus ? 0 : prev.rolloverTargetCents,
+      rolloverTargetCents: unlockedBonus ? 0 : basePlayer.rolloverTargetCents,
       warmupStreak: nextStreak,
-    }));
+    };
+    playerRef.current = nextPlayerSnapshot;
+    setPlayer(nextPlayerSnapshot);
 
     if (unlockedBonus) {
       setTelemetry((prev) => recordRolloverCompleted(prev));
@@ -497,7 +497,7 @@ export default function App() {
 
     if (logItem) {
       const newTx: LedgerTransaction = {
-        id: `tx_${Date.now().toString(36)}`,
+        id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
         timestamp: Date.now(),
         type: logItem.type,
         game: logItem.game,
@@ -507,7 +507,12 @@ export default function App() {
       };
       setTransactions((prev) => [newTx, ...prev]);
 
-      if (logItem.type === 'win' && logItem.game !== 'Fortune Tiger') {
+      if (
+        logItem.type === 'win' &&
+        logItem.game !== 'Fortune Tiger' &&
+        logItem.game !== 'Aviator' &&
+        logItem.game !== 'Crash Live'
+      ) {
         showToast({
           type: 'success',
           title: 'Vitória Confirmada!',
@@ -710,14 +715,34 @@ export default function App() {
 
   const handleSelectGame = (gameId: GameId) => {
     sound.playClick();
-    setActiveGame(gameId);
-    if (gameId === 'crash' || gameId === 'spaceman' || gameId === 'aviator') {
+    if (gameId === 'crash' || gameId === 'aviator') {
+      setActiveGame('crash');
       setActiveTab('crash');
-    } else if (gameId === 'slot' || gameId === 'fortune-tiger') {
-      setActiveTab('slots');
-    } else {
-      setActiveTab('home');
+      return;
     }
+    if (gameId === 'slot' || gameId === 'fortune-tiger') {
+      setActiveGame('slot');
+      setActiveTab('slots');
+      return;
+    }
+
+    const lockedNames: Record<string, string> = {
+      'fortune-rabbit': 'Fortune Rabbit',
+      'gates-olympus': 'Gates of Olympus Super Scatter',
+      mines: 'Mines Ouro',
+    };
+    const title = lockedNames[gameId] || 'Este jogo';
+    showToast({
+      type: 'info',
+      title: `${title} · Em Breve`,
+      message: 'Jogo em manutenção no momento. Jogue Fortune Tiger ou Aviator agora!',
+      actionLabel: 'Jogar Aviator',
+      onAction: () => {
+        setActiveGame('crash');
+        setActiveTab('crash');
+      },
+      durationMs: 3800,
+    });
   };
 
   const handleTabChange = (tab: ActiveTab) => {
@@ -738,17 +763,16 @@ export default function App() {
 
   const isSlotView =
     (activeTab === 'slots' || activeGame === 'slot' || activeGame === 'fortune-tiger') &&
-    activeGame !== 'mines' &&
-    activeGame !== 'dice' &&
     activeGame !== 'crash' &&
-    activeGame !== 'spaceman' &&
-    activeGame !== 'aviator' &&
-    activeGame !== 'fortune-rabbit' &&
-    activeGame !== 'gates-olympus' &&
-    activeGame !== 'plinko';
+    activeGame !== 'aviator';
+
+  const isCrashView =
+    activeTab === 'crash' || activeGame === 'crash' || activeGame === 'aviator';
+
+  const isFullscreenGame = isSlotView || isCrashView;
 
   useEffect(() => {
-    if (!isSlotView) return;
+    if (!isFullscreenGame) return;
     window.scrollTo(0, 0);
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
@@ -758,7 +782,7 @@ export default function App() {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [isSlotView]);
+  }, [isFullscreenGame]);
 
   const isWideView =
     (activeTab === 'home' && !activeGame) || activeTab === 'wallet' || activeTab === 'live';
@@ -772,20 +796,21 @@ export default function App() {
   const activeBottomNavKey: BottomNavKey = menuDrawerOpen
     ? 'menu'
     : activeTab === 'wallet'
-      ? 'promos'
+      ? 'wallet'
       : 'cassino';
 
   return (
     <div
       className={`${
-        isSlotView ? 'fixed inset-0 overflow-hidden overscroll-none' : 'min-h-screen'
+        isFullscreenGame ? 'fixed inset-0 h-[100dvh] overflow-hidden overscroll-none' : 'min-h-screen'
       } w-full text-on-surface flex flex-col font-space text-[14px] antialiased selection:bg-primary-container selection:text-on-primary relative`}
     >
-      {/* Toast Notification Container */}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} compactTop={isSlotView} />
+      {/* Toast Notification Container & Offline Status */}
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} compactTop={isFullscreenGame} />
+      <OfflineIndicator />
 
-      {/* Fixed Top Header (hidden during fullscreen 9:16 Fortune Tiger viewport) */}
-      {!isSlotView && (
+      {/* Fixed Top Header (hidden during fullscreen 9:16 games) */}
+      {!isFullscreenGame && (
         <Header
           isAuthenticated={isAuthenticated}
           activeTab={activeTab}
@@ -806,20 +831,24 @@ export default function App() {
       {/* Main Content Area */}
       <main
         className={`flex flex-col relative w-full ${
-          isSlotView ? 'h-full w-full flex-1 overflow-hidden overscroll-none bg-[#220206]' : 'pt-14 min-h-screen'
+          isFullscreenGame
+            ? `h-full w-full flex-1 overflow-hidden overscroll-none ${
+                isSlotView ? 'bg-[#220206]' : 'bg-[#0c131d]'
+              }`
+            : 'pt-14 min-h-screen'
         }`}
       >
         <div
           className={`${
             isWideView
               ? 'max-w-6xl px-4'
-              : isSlotView
+              : isFullscreenGame
                 ? 'w-full h-full flex-1 min-h-0 overflow-hidden'
                 : 'max-w-md'
           } mx-auto w-full flex flex-col`}
         >
-          {/* Back button banner if in a non-slot game */}
-          {activeGame && !isSlotView && (
+          {/* Back button banner if in a non-fullscreen game */}
+          {activeGame && !isFullscreenGame && (
             <div className="flex items-center justify-between shrink-0 px-4 pt-2 pb-1">
               <button
                 onClick={() => {
@@ -854,27 +883,20 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'crash' || activeGame === 'crash' || activeGame === 'spaceman' || activeGame === 'aviator' ? (
+          {isCrashView ? (
             <CrashArena
               player={gamePlayer}
+              userId={currentAccount?.id || 'guest'}
+              hasFirstDeposit={Boolean(player.firstDepositClaimed)}
               onUpdateBalance={handleUpdateBalance}
               onRequireDeposit={handleRequireDeposit}
-            />
-          ) : null}
-
-          {activeGame === 'mines' ? (
-            <MinesGame
-              player={gamePlayer}
-              onUpdateBalance={handleUpdateBalance}
-              onRequireDeposit={handleRequireDeposit}
-            />
-          ) : null}
-
-          {activeGame === 'dice' ? (
-            <DiceGame
-              player={gamePlayer}
-              onUpdateBalance={handleUpdateBalance}
-              onRequireDeposit={handleRequireDeposit}
+              onOpenDeposit={handleOpenDeposit}
+              onToggleSound={handleToggleSound}
+              onExit={() => {
+                sound.playClick();
+                setActiveGame(null);
+                setActiveTab('home');
+              }}
             />
           ) : null}
 
@@ -922,23 +944,6 @@ export default function App() {
             />
           ) : null}
 
-          {activeGame === 'fortune-rabbit' || activeGame === 'gates-olympus' ? (
-            <ThemedSlotGame
-              theme={activeGame}
-              player={gamePlayer}
-              onUpdateBalance={handleUpdateBalance}
-              onRequireDeposit={handleRequireDeposit}
-            />
-          ) : null}
-
-          {activeGame === 'plinko' ? (
-            <PlinkoGame
-              player={gamePlayer}
-              onUpdateBalance={handleUpdateBalance}
-              onRequireDeposit={handleRequireDeposit}
-            />
-          ) : null}
-
           {activeTab === 'wallet' && (
             <WalletView
               isAuthenticated={isAuthenticated}
@@ -979,32 +984,18 @@ export default function App() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {[
                   {
+                    id: 'slot' as GameId,
+                    name: 'Fortune Tiger 3x3',
+                    desc: '5 linhas de pagamento + Carta da Sorte até 10x',
+                    meta: 'Slots Populares · Jackpot 2.500x',
+                    icon: 'casino',
+                  },
+                  {
                     id: 'crash' as GameId,
                     name: 'Aviator · Crash Ao Vivo',
                     desc: 'Multiplicador progressivo com saque automático',
                     meta: 'Crash Games · Até 150x',
                     icon: 'flight_takeoff',
-                  },
-                  {
-                    id: 'slot' as GameId,
-                    name: 'Fortune Tiger 3x3',
-                    desc: '5 linhas de pagamento + Carta da Sorte até 10x',
-                    meta: 'Slots Populares · Jackpot 5.000x',
-                    icon: 'casino',
-                  },
-                  {
-                    id: 'mines' as GameId,
-                    name: 'Mines Ouro',
-                    desc: 'Escolha de 1 a 24 minas com cashout imediato',
-                    meta: 'Instantâneas · Saque Livre',
-                    icon: 'diamond',
-                  },
-                  {
-                    id: 'plinko' as GameId,
-                    name: 'Plinko Turbo',
-                    desc: '8 a 16 fileiras com física real e multiplicadores',
-                    meta: 'Instantâneas · Até 93x',
-                    icon: 'grain',
                   },
                 ].map((room) => (
                   <div
@@ -1045,8 +1036,8 @@ export default function App() {
         </div>
       </main>
 
-      {/* Bottom Navigation (Mobile, hidden during fullscreen 9:16 Fortune Tiger) */}
-      {!isSlotView && (
+      {/* Bottom Navigation (Mobile, hidden during fullscreen games) */}
+      {!isFullscreenGame && (
         <BottomNav
           activeKey={activeBottomNavKey}
           onOpenMenu={() => setMenuDrawerOpen(true)}

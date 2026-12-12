@@ -54,26 +54,29 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
     {
       label: 'Fortune Rabbit',
       icon: 'cruelty_free',
+      badge: 'Em Breve',
       onClick: () => onSelectGame('fortune-rabbit'),
     },
     {
       label: 'Gates of Olympus',
       icon: 'bolt',
+      badge: 'Em Breve',
       onClick: () => onSelectGame('gates-olympus'),
     },
     {
-      label: 'Aviator & Crash',
+      label: 'Aviator',
       icon: 'flight_takeoff',
       onClick: () => onSelectGame('crash'),
     },
     {
       label: 'Mines Ouro',
       icon: 'diamond',
+      badge: 'Em Breve',
       onClick: () => onSelectGame('mines'),
     },
     {
-      label: 'Promoções & Carteira',
-      icon: 'campaign',
+      label: 'Carteira',
+      icon: 'wallet',
       badge: '5X PIX',
       onClick: () => onSelectTab('wallet'),
     },

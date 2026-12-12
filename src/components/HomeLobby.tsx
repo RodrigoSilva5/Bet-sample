@@ -3,12 +3,12 @@ import { GameId, PlayerState } from '../types/casino';
 import { formatBRL } from '../utils/provablyFair';
 import { sound } from '../utils/audio';
 import { WarmupTrail } from './WarmupTrail';
+import { usePWAInstall } from '../utils/usePWAInstall';
 import heroTigerGoldImg from '../assets/images/hero_tiger_gold_1796953654422.jpg';
 import gatesOlympusImg from '../assets/images/card_gates_olympus_1796953655344.jpg';
 import fortuneRabbitImg from '../assets/images/card_fortune_rabbit_1796953655406.jpg';
 import casinoShortcutImg from '../assets/images/shortcut_casino_gold_1796953657440.jpg';
 import aviatorImg from '../assets/images/card_aviator_crash_1795706802554.jpg';
-import spacemanImg from '../assets/images/card_spaceman_crash_1795706803644.jpg';
 import minesGemsImg from '../assets/images/card_mines_gems_1795706803650.jpg';
 import { preloadFortuneTigerAssets } from '../game/AssetProcessor';
 import {
@@ -32,12 +32,12 @@ interface HomeLobbyProps {
 }
 
 const WINNERS = [
-  { name: 'Alexandre P.', amount: 'R$ 1.240,00', game: 'Spaceman' },
+  { name: 'Alexandre P.', amount: 'R$ 1.240,00', game: 'Aviator' },
   { name: 'Camila V.', amount: 'R$ 4.890,50', game: 'Fortune Tiger' },
   { name: 'Marcos T.', amount: 'R$ 820,00', game: 'Aviator' },
-  { name: 'Beatriz L.', amount: 'R$ 2.500,00', game: 'Mines Ouro' },
+  { name: 'Beatriz L.', amount: 'R$ 2.500,00', game: 'Fortune Tiger' },
   { name: 'Rafael S.', amount: 'R$ 9.140,00', game: 'Fortune Tiger' },
-  { name: 'Lucas M.', amount: 'R$ 3.420,00', game: 'Quantum Dice' },
+  { name: 'Lucas M.', amount: 'R$ 3.420,00', game: 'Aviator' },
 ];
 
 interface HeroSlide {
@@ -48,7 +48,7 @@ interface HeroSlide {
   subtitle: string;
   image: string;
   primaryCta: string;
-  primaryAction: 'slot' | 'crash' | 'mines';
+  primaryAction: 'slot' | 'crash';
 }
 
 const HERO_SLIDES: HeroSlide[] = [
@@ -64,25 +64,25 @@ const HERO_SLIDES: HeroSlide[] = [
     primaryAction: 'slot',
   },
   {
-    id: 'gates-olympus',
-    multiplierBadge: '1.000x',
-    kicker: 'Torneio Drops & Wins · Multiplicadores Ao Vivo',
-    headline: 'Acelere seu Rollover nos Slots Populares',
+    id: 'fortune-tiger-rollover',
+    multiplierBadge: '2.500x',
+    kicker: 'Slot Principal · Multiplicadores Ao Vivo',
+    headline: 'Acelere seu Rollover no Fortune Tiger',
     subtitle:
       'Fortune Tiger conta 100% no rollover com giros instantâneos e saques via PIX sem burocracia.',
     image: gatesOlympusImg,
-    primaryCta: 'Jogar Slots Agora',
+    primaryCta: 'Jogar Fortune Tiger',
     primaryAction: 'slot',
   },
   {
-    id: 'fortune-rabbit',
+    id: 'trilha-7-dias',
     multiplierBadge: '5.000x',
     kicker: 'Clássicos PG · Bônus Diário na Trilha',
     headline: 'Jogue 7 Dias e Reduza seu Rollover',
     subtitle:
       'Complete missões simples por dia na Trilha de 7 Dias para desbloquear bônus extras.',
     image: fortuneRabbitImg,
-    primaryCta: 'Abrir Fortune Slot',
+    primaryCta: 'Abrir Fortune Tiger',
     primaryAction: 'slot',
   },
   {
@@ -91,21 +91,10 @@ const HERO_SLIDES: HeroSlide[] = [
     kicker: 'Crash Games · Cashout Instantâneo',
     headline: 'Decole no Aviator com Multiplicadores Reais',
     subtitle:
-      'Acompanhe o gráfico ao vivo, faça saque automático e garanta lucros antes da queda.',
+      'Conta 100% no rollover do bônus, com cashout ao vivo no gráfico e lucros antes da queda.',
     image: aviatorImg,
     primaryCta: 'Voar no Aviator',
     primaryAction: 'crash',
-  },
-  {
-    id: 'mines-ouro',
-    multiplierBadge: '98x',
-    kicker: 'Instantâneas · Estratégia & Controle',
-    headline: 'Mines Ouro com 1 a 24 Minas Configuráveis',
-    subtitle:
-      'Escolha o nível de risco, revele diamantes dourados e saque a qualquer momento.',
-    image: minesGemsImg,
-    primaryCta: 'Abrir Mines Ouro',
-    primaryAction: 'mines',
   },
   {
     id: 'pix-bonus',
@@ -131,7 +120,8 @@ interface ShowcaseSlotCard {
   badgeText?: string;
   accentGradient: string;
   isTigerIcon?: boolean;
-  noticeTitle?: string;
+  isAviatorIcon?: boolean;
+  comingSoon?: boolean;
 }
 
 const SHOWCASE_GAMES: ShowcaseSlotCard[] = [
@@ -146,6 +136,16 @@ const SHOWCASE_GAMES: ShowcaseSlotCard[] = [
     isTigerIcon: true,
   },
   {
+    id: 'aviator-showcase',
+    targetGameId: 'crash',
+    title: 'AVIATOR',
+    provider: 'CRASH GAMES',
+    playersOnline: 412,
+    image: '/assets/aistudio/aviator_logo_transparent.png',
+    accentGradient: 'from-[#b91c1c]/85 via-transparent to-transparent',
+    isAviatorIcon: true,
+  },
+  {
     id: 'fortune-rabbit',
     targetGameId: 'fortune-rabbit',
     title: 'FORTUNE RABBIT',
@@ -153,6 +153,7 @@ const SHOWCASE_GAMES: ShowcaseSlotCard[] = [
     playersOnline: 198,
     image: fortuneRabbitImg,
     accentGradient: 'from-[#db2777] via-[#db2777]/70 to-transparent',
+    comingSoon: true,
   },
   {
     id: 'gates-of-olympus',
@@ -164,6 +165,7 @@ const SHOWCASE_GAMES: ShowcaseSlotCard[] = [
     image: gatesOlympusImg,
     badgeText: 'DROPS & WINS',
     accentGradient: 'from-[#ea580c] via-[#ea580c]/75 to-transparent',
+    comingSoon: true,
   },
 ];
 
@@ -176,8 +178,10 @@ interface LobbyGameCard {
   ctaLabel: string;
   image?: string;
   isIconBadge?: boolean;
+  isAviatorBadge?: boolean;
   playersCount: number;
   fallbackIcon: string;
+  comingSoon?: boolean;
 }
 
 const LOBBY_GAMES: LobbyGameCard[] = [
@@ -197,32 +201,35 @@ const LOBBY_GAMES: LobbyGameCard[] = [
     id: 'fortune-rabbit',
     title: 'Fortune Rabbit',
     provider: 'PG Soft · Slots',
-    highlight: '3×3 · Coelho da Fortuna 10x',
+    highlight: 'Em atualização · Disponível em breve',
     category: 'slots',
-    ctaLabel: 'Jogar Agora',
+    ctaLabel: 'Em Breve',
     image: fortuneRabbitImg,
     playersCount: 198,
     fallbackIcon: 'cruelty_free',
+    comingSoon: true,
   },
   {
     id: 'gates-olympus',
     title: 'Gates of Olympus',
     provider: 'Pragmatic Play',
-    highlight: 'Super Scatter · Raios até 15x',
+    highlight: 'Em atualização · Disponível em breve',
     category: 'slots',
-    ctaLabel: 'Jogar Agora',
+    ctaLabel: 'Em Breve',
     image: gatesOlympusImg,
     playersCount: 246,
     fallbackIcon: 'bolt',
+    comingSoon: true,
   },
   {
     id: 'crash',
     title: 'Aviator',
     provider: 'Crash Games',
-    highlight: 'Cashout Ao Vivo · Multiplicador 150x',
+    highlight: '100% Rollover · Cashout Ao Vivo 150x',
     category: 'crash',
     ctaLabel: 'Voar Agora',
-    image: aviatorImg,
+    image: '/assets/aistudio/aviator_logo_transparent.png',
+    isAviatorBadge: true,
     playersCount: 412,
     fallbackIcon: 'flight_takeoff',
   },
@@ -230,43 +237,13 @@ const LOBBY_GAMES: LobbyGameCard[] = [
     id: 'mines',
     title: 'Mines Ouro',
     provider: 'Instantâneas',
-    highlight: '1 a 24 Minas · Saque a Qualquer Hora',
+    highlight: 'Em atualização · Disponível em breve',
     category: 'instant',
-    ctaLabel: 'Abrir Jogo',
+    ctaLabel: 'Em Breve',
     image: minesGemsImg,
     playersCount: 329,
     fallbackIcon: 'diamond',
-  },
-  {
-    id: 'spaceman',
-    title: 'Spaceman',
-    provider: 'Crash Games',
-    highlight: 'Arena Turbo · Saque Automático',
-    category: 'crash',
-    ctaLabel: 'Jogar Agora',
-    image: spacemanImg,
-    playersCount: 284,
-    fallbackIcon: 'rocket_launch',
-  },
-  {
-    id: 'plinko',
-    title: 'Plinko Turbo',
-    provider: 'Instantâneas',
-    highlight: '8 a 16 Fileiras · Até 93x',
-    category: 'instant',
-    ctaLabel: 'Jogar Agora',
-    playersCount: 192,
-    fallbackIcon: 'grain',
-  },
-  {
-    id: 'dice',
-    title: 'Quantum Dice',
-    provider: 'Instantâneas',
-    highlight: 'Chance 0.01% - 98% · Auditável',
-    category: 'instant',
-    ctaLabel: 'Jogar Agora',
-    playersCount: 89,
-    fallbackIcon: 'ifl',
+    comingSoon: true,
   },
 ];
 
@@ -288,6 +265,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   const [winnerIdx, setWinnerIdx] = useState(0);
   const [tickerFading, setTickerFading] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const { isInstalled } = usePWAInstall();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const gamesSectionRef = useRef<HTMLElement | null>(null);
@@ -380,7 +358,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           (item.subTitle && item.subTitle.toLowerCase().includes(normalizedQuery)) ||
           item.provider.toLowerCase().includes(normalizedQuery)
       )
-    : orderedShowcase;
+    : orderedShowcase.slice(0, 3);
 
   const visibleGames = LOBBY_GAMES.filter((game) => {
     const matchesCategory = activeCategory === 'all' || game.category === activeCategory;
@@ -417,38 +395,38 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <div className="absolute inset-0 bg-gradient-to-r from-[#14161c] via-[#14161c]/88 sm:via-[#14161c]/75 to-[#14161c]/20" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#14161c]/90 via-transparent to-[#14161c]/35 sm:hidden" />
 
-            <div className="relative z-10 flex flex-col gap-2 w-full max-w-[82%] sm:max-w-xl">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-[12px] font-space text-primary font-semibold">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#241f12]/90 border border-primary/45 text-primary font-sora text-[11px] font-extrabold tabular-nums">
+            <div className="relative z-10 flex flex-col gap-2 w-full min-w-0 sm:max-w-xl">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-[12px] font-space text-primary font-semibold min-w-0 max-w-full">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#241f12]/90 border border-primary/45 text-primary font-sora text-[11px] font-extrabold tabular-nums shrink-0">
                   <span className="material-symbols-outlined text-[13px]">bolt</span>
                   <span>{activeSlide.multiplierBadge}</span>
                 </span>
-                <span className="text-primary/95">{activeSlide.kicker}</span>
+                <span className="text-primary/95 break-words min-w-0 max-w-full leading-snug">{activeSlide.kicker}</span>
               </div>
 
-              <h1 className="font-sora text-[20px] sm:text-[31px] font-extrabold text-on-surface leading-[1.18] text-balance break-words">
+              <h1 className="font-sora text-[18px] sm:text-[31px] font-extrabold text-on-surface leading-[1.2] text-balance break-words">
                 {activeSlideIdx === 0 && isAuthenticated && player.firstDepositClaimed
                   ? 'Multiplicador 500% Ativo nos Jogos Populares'
                   : activeSlide.headline}
               </h1>
 
-              <p className="font-space text-[12px] sm:text-[14px] text-on-surface-variant max-w-md leading-relaxed">
+              <p className="font-space text-[12px] sm:text-[14px] text-on-surface-variant max-w-md leading-relaxed break-words">
                 {activeSlideIdx === 0 && isAuthenticated
                   ? `Saldo disponível: ${formatBRL(playableBalance)}. Conclua a Trilha de 7 Dias para acelerar seu rollover.`
                   : activeSlide.subtitle}
               </p>
             </div>
 
-            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 pt-4 w-full">
+            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 pt-4 w-full">
               <button
                 type="button"
                 onClick={() => {
                   sound.playClick();
                   onSelectGame(activeSlide.primaryAction);
                 }}
-                className="h-12 px-3 sm:px-6 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[13px] sm:text-[14px] font-extrabold shadow-[0_8px_24px_rgba(245,185,56,0.28)] active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-11 sm:h-12 px-2 sm:px-6 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[10.5px] sm:text-[14px] font-extrabold shadow-[0_8px_24px_rgba(245,185,56,0.28)] active:scale-95 transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 overflow-hidden"
               >
-                <span className="material-symbols-outlined text-[19px]">play_arrow</span>
+                <span className="material-symbols-outlined text-[15px] sm:text-[19px] shrink-0">play_arrow</span>
                 <span className="truncate">{activeSlide.primaryCta}</span>
               </button>
 
@@ -458,9 +436,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   sound.playClick();
                   onOpenDeposit();
                 }}
-                className="h-12 px-3 sm:px-5 rounded-xl bg-[#111318]/90 hover:bg-surface-container border border-primary/50 text-primary font-sora text-[13px] sm:text-[14px] font-bold active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-11 sm:h-12 px-2 sm:px-5 rounded-xl bg-[#111318]/90 hover:bg-surface-container border border-primary/50 text-primary font-sora text-[10.5px] sm:text-[14px] font-bold active:scale-95 transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 overflow-hidden"
               >
-                <span className="material-symbols-outlined text-[18px]">qr_code_2</span>
+                <span className="material-symbols-outlined text-[15px] sm:text-[18px] shrink-0">qr_code_2</span>
                 <span className="truncate">Depositar PIX (5X)</span>
               </button>
             </div>
@@ -499,23 +477,23 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           setActiveCategory('all');
           gamesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }}
-        className="w-full rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant hover:border-primary/45 p-2.5 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer"
+        className="w-full rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant hover:border-primary/45 p-2.5 flex items-center justify-between gap-2.5 text-left transition-colors active:scale-[0.99] cursor-pointer overflow-hidden"
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <img
             src={casinoShortcutImg}
             alt="Cassino"
             referrerPolicy="no-referrer"
             className="w-12 h-12 rounded-lg object-cover shrink-0 border border-primary/25 bg-[#171920]"
           />
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col min-w-0 flex-1">
             <span className="font-sora text-[14px] font-extrabold text-on-surface tracking-wide truncate">
               CASSINO 89R
             </span>
-            <span className="flex items-center gap-1.5 text-[11px] font-space text-on-surface-variant whitespace-nowrap mt-0.5">
+            <span className="flex items-center gap-1.5 text-[11px] font-space text-on-surface-variant min-w-0 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              <strong className="text-on-surface tabular-nums font-bold">5.507</strong>
-              <span>Jogando agora · Slots, Crash e Instantâneas</span>
+              <strong className="text-on-surface tabular-nums font-bold shrink-0">5.507</strong>
+              <span className="truncate">Jogando agora · Slots, Crash e Instantâneas</span>
             </span>
           </div>
         </div>
@@ -613,13 +591,13 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4 w-full">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 w-full">
             {visibleShowcase.map((card) => (
               <button
                 key={card.id}
                 type="button"
                 onClick={() => handleOpenShowcaseCard(card)}
-                className="group flex flex-col items-start text-left gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+                className="group flex flex-col items-start text-left gap-1.5 cursor-pointer active:scale-[0.98] transition-transform min-w-0 w-full overflow-hidden"
               >
                 <div className="relative w-full aspect-[3/4] rounded-2xl overflow-hidden border border-outline-variant group-hover:border-primary/70 bg-surface-container transition-colors">
                   {card.isTigerIcon ? (
@@ -642,6 +620,29 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                         </div>
                       </div>
                     </>
+                  ) : card.isAviatorIcon ? (
+                    <>
+                      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,#4a1019_0%,#111520_85%)]" />
+                      <img
+                        src={aviatorImg}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover blur-md scale-125 opacity-45 pointer-events-none select-none"
+                      />
+                      <div className="absolute inset-0 flex items-center justify-center p-2 pointer-events-none">
+                        <div className="w-[88%] aspect-square rounded-[22%] bg-[radial-gradient(circle_at_50%_35%,#1d2b45_0%,#0c1322_82%)] border-[1.5px] border-primary/60 shadow-[0_10px_24px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] flex flex-col items-center justify-center p-2 sm:p-3 gap-1 group-hover:scale-105 transition-transform duration-300">
+                          <img
+                            src={card.image}
+                            alt={card.title}
+                            referrerPolicy="no-referrer"
+                            className="w-[84%] h-[74%] object-contain pointer-events-none select-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.7)]"
+                          />
+                          <span className="font-space text-[6.5px] sm:text-[9px] font-bold tracking-wider uppercase text-primary/95 leading-none">
+                            89R · CRASH
+                          </span>
+                        </div>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <img
@@ -653,16 +654,16 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                       <div
                         className={`absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t ${card.accentGradient} pointer-events-none`}
                       />
-                      <div className="absolute inset-x-2 bottom-2.5 flex flex-col items-center text-center pointer-events-none">
-                        <span className="font-['Barlow_Condensed',sans-serif] text-[13px] sm:text-[18px] font-extrabold uppercase tracking-tight leading-[1.02] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                      <div className="absolute inset-x-1 sm:inset-x-2 bottom-1.5 sm:bottom-2.5 flex flex-col items-center text-center pointer-events-none overflow-hidden px-0.5">
+                        <span className="font-['Barlow_Condensed',sans-serif] text-[9.5px] sm:text-[17px] font-extrabold uppercase tracking-tight leading-[1.05] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] line-clamp-2 w-full">
                           {card.title}
                         </span>
                         {card.subTitle && (
-                          <span className="font-['Barlow_Condensed',sans-serif] text-[12px] sm:text-[17px] font-extrabold uppercase tracking-tight leading-[1.02] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                          <span className="font-['Barlow_Condensed',sans-serif] text-[9px] sm:text-[16px] font-extrabold uppercase tracking-tight leading-[1.05] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] line-clamp-1 w-full">
                             {card.subTitle}
                           </span>
                         )}
-                        <span className="mt-1 font-space text-[8px] sm:text-[10px] font-bold tracking-wider uppercase text-white/95">
+                        <span className="mt-0.5 sm:mt-1 font-space text-[6.5px] sm:text-[9.5px] font-bold tracking-normal sm:tracking-wider uppercase text-white/95 truncate max-w-full">
                           {card.provider}
                         </span>
                       </div>
@@ -670,20 +671,26 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   )}
 
                   {card.badgeText && (
-                    <div className="absolute top-2 left-2 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#111318]/90 border border-primary/70 flex flex-col items-center justify-center text-center leading-none p-1 shadow-md pointer-events-none">
-                      <span className="text-[7px] sm:text-[8px] font-extrabold text-primary uppercase">
+                    <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-[#111318]/90 border border-primary/70 flex flex-col items-center justify-center text-center leading-none p-0.5 sm:p-1 shadow-md pointer-events-none overflow-hidden">
+                      <span className="text-[5px] sm:text-[7.5px] font-extrabold text-primary uppercase leading-none">
                         DROPS
                       </span>
-                      <span className="text-[6px] sm:text-[7px] font-bold text-white uppercase mt-0.5">
+                      <span className="text-[4.5px] sm:text-[6.5px] font-bold text-white uppercase mt-0.5 leading-none">
                         &amp; WINS
                       </span>
                     </div>
                   )}
+
+                  {card.comingSoon && (
+                    <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 px-1 sm:px-1.5 py-0.5 rounded-md bg-[#111318]/90 border border-outline-variant text-[6.5px] sm:text-[9px] font-space font-bold uppercase tracking-wide text-on-surface-variant pointer-events-none whitespace-nowrap">
+                      Em Breve
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-1.5 px-0.5 text-[11px] font-space text-on-surface-variant">
+                <div className="flex items-center gap-1 sm:gap-1.5 px-0.5 text-[9.5px] sm:text-[11px] font-space text-on-surface-variant w-full min-w-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                  <strong className="text-on-surface tabular-nums font-bold">
+                  <strong className="text-on-surface tabular-nums font-bold shrink-0">
                     {card.playersOnline}
                   </strong>
                   <span className="truncate">Jogadores</span>
@@ -721,13 +728,13 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
         </div>
 
         {/* Live Winner Stream */}
-        <div className="h-12 px-4 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between gap-3 min-w-0 lg:w-80">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="h-12 px-3.5 sm:px-4 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between gap-2.5 min-w-0 lg:w-80 overflow-hidden">
+          <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
             <span className="material-symbols-outlined text-primary text-[18px] shrink-0">
               workspace_premium
             </span>
             <div
-              className={`text-[12px] font-space truncate transition-all duration-300 ${
+              className={`text-[11.5px] sm:text-[12px] font-space truncate min-w-0 flex-1 transition-all duration-300 ${
                 tickerFading ? 'opacity-0 translate-y-1' : 'opacity-100 translate-y-0'
               }`}
             >
@@ -737,19 +744,19 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               <span className="text-on-surface-variant">em {currentWinner.game}</span>
             </div>
           </div>
-          <span className="text-[11px] font-space font-bold text-emerald-400 shrink-0">Ao Vivo</span>
+          <span className="text-[11px] font-space font-bold text-emerald-400 shrink-0 whitespace-nowrap">Ao Vivo</span>
         </div>
       </div>
 
       {/* Playable Casino Grid */}
       <section className="flex flex-col gap-3 w-full">
-        <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-[16px] sm:text-[18px] font-sora text-on-surface font-bold tracking-tight">
+        <div className="flex items-center justify-between gap-2 px-0.5 min-w-0">
+          <h2 className="text-[15px] sm:text-[18px] font-sora text-on-surface font-bold tracking-tight truncate min-w-0">
             {activeCategory === 'all'
-              ? 'Aviator, Mines & Mais Jogos'
+              ? 'Catálogo de Jogos'
               : categories.find((c) => c.id === activeCategory)?.label}
           </h2>
-          <span className="text-[12px] font-space text-on-surface-variant tabular-nums">
+          <span className="text-[11px] sm:text-[12px] font-space text-on-surface-variant tabular-nums shrink-0 whitespace-nowrap">
             {visibleGames.length} jogos disponíveis
           </span>
         </div>
@@ -762,7 +769,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 Nenhum jogo encontrado para "{searchQuery}"
               </span>
               <span className="font-space text-[12px] text-on-surface-variant">
-                Tente buscar por Aviator, Mines, Fortune Tiger ou Plinko.
+                Tente buscar por Fortune Tiger, Aviator, Fortune Rabbit ou Mines.
               </span>
             </div>
             <button
@@ -777,13 +784,17 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 w-full">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 w-full">
             {visibleGames.map((game) => {
               const hasImage = Boolean(game.image) && !failedImages[game.id];
               return (
                 <article
                   key={game.id}
-                  className="group rounded-2xl overflow-hidden bg-surface-container-low border border-outline-variant hover:border-primary/50 transition-colors flex flex-col"
+                  onClick={() => {
+                    sound.playClick();
+                    onSelectGame(game.id);
+                  }}
+                  className="group rounded-2xl overflow-hidden bg-surface-container-low border border-outline-variant hover:border-primary/50 transition-colors flex flex-col min-w-0 cursor-pointer"
                 >
                   <div className="relative w-full aspect-[4/3] bg-surface-container overflow-hidden flex items-center justify-center">
                     {hasImage && game.isIconBadge ? (
@@ -809,6 +820,32 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                           </div>
                         </div>
                       </>
+                    ) : hasImage && game.isAviatorBadge ? (
+                      <>
+                        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,#4a1019_0%,#14161b_82%)]" />
+                        <img
+                          src={aviatorImg}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover blur-xl scale-150 opacity-45 pointer-events-none select-none"
+                        />
+                        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+                          <div className="h-[88%] aspect-square rounded-[22%] bg-[radial-gradient(circle_at_50%_35%,#1d2b45_0%,#0c1322_82%)] border-[1.5px] border-primary/55 shadow-[0_10px_22px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.12)] flex flex-col items-center justify-center p-2.5 gap-0.5 group-hover:scale-105 transition-transform duration-300">
+                            <img
+                              src={game.image}
+                              alt={game.title}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedImages((prev) => ({ ...prev, [game.id]: true }))
+                              }
+                              className="w-[84%] h-[76%] object-contain pointer-events-none select-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]"
+                            />
+                            <span className="font-space text-[8px] sm:text-[9px] font-bold tracking-wider uppercase text-primary/95 leading-none">
+                              89R · CRASH
+                            </span>
+                          </div>
+                        </div>
+                      </>
                     ) : hasImage ? (
                       <img
                         src={game.image}
@@ -828,40 +865,47 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     )}
                     <div
                       className={`absolute inset-0 bg-gradient-to-t ${
-                        game.isIconBadge
+                        game.isIconBadge || game.isAviatorBadge
                           ? 'from-surface-container-lowest/35'
                           : 'from-surface-container-lowest/90'
                       } via-transparent to-transparent pointer-events-none`}
                     />
                   </div>
 
-                  <div className="p-3.5 flex flex-col gap-2.5 flex-1 justify-between">
-                    <div className="flex flex-col gap-0.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-space">
+                  <div className="p-2.5 sm:p-3.5 flex flex-col gap-2 sm:gap-2.5 flex-1 justify-between min-w-0 overflow-hidden">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] sm:text-[11px] font-space min-w-0">
                         <span className="text-primary font-semibold truncate">{game.provider}</span>
                         <span className="flex items-center gap-1 text-on-surface-variant shrink-0 tabular-nums">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                           {game.playersCount}
                         </span>
                       </div>
-                      <h3 className="text-[15px] font-sora text-on-surface font-bold truncate">
+                      <h3 className="text-[13px] sm:text-[15px] font-sora text-on-surface font-bold truncate leading-tight">
                         {game.title}
                       </h3>
-                      <p className="text-[11px] font-space text-on-surface-variant truncate">
+                      <p className="text-[10.5px] sm:text-[11px] font-space text-on-surface-variant leading-snug line-clamp-2 break-words">
                         {game.highlight}
                       </p>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         sound.playClick();
                         onSelectGame(game.id);
                       }}
-                      className="w-full h-11 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                      className={`w-full h-10 sm:h-11 px-2 rounded-xl font-space text-[11px] sm:text-[12px] flex items-center justify-center gap-1 sm:gap-1.5 active:scale-95 transition-all cursor-pointer overflow-hidden ${
+                        game.comingSoon
+                          ? 'bg-surface-container-high border border-outline-variant text-on-surface-variant hover:border-primary/40 font-bold'
+                          : 'bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-extrabold'
+                      }`}
                     >
-                      <span className="material-symbols-outlined text-[17px]">play_arrow</span>
-                      <span>{game.ctaLabel}</span>
+                      <span className="material-symbols-outlined text-[16px] sm:text-[17px] shrink-0">
+                        {game.comingSoon ? 'schedule' : 'play_arrow'}
+                      </span>
+                      <span className="truncate">{game.ctaLabel}</span>
                     </button>
                   </div>
                 </article>
@@ -872,17 +916,17 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       </section>
 
       {/* 7. ATALHOS DE DEPÓSITO & APP INSTALÁVEL */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
-        <div className="rounded-2xl p-4 bg-surface-container-low border border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className={`grid grid-cols-1 ${isInstalled ? '' : 'md:grid-cols-2'} gap-3 w-full`}>
+        <div className="rounded-2xl p-4 bg-surface-container-low border border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3 overflow-hidden min-w-0">
           <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
             <div className="w-11 h-11 rounded-xl bg-surface-container-high border border-primary/35 text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[22px]">bolt</span>
             </div>
-            <div className="flex flex-col min-w-0 gap-0.5">
-              <span className="text-[12px] font-space text-primary font-semibold leading-snug">
+            <div className="flex flex-col min-w-0 gap-0.5 flex-1">
+              <span className="text-[12px] font-space text-primary font-semibold leading-snug break-words">
                 Bônus de 500% (5X) no 1º PIX
               </span>
-              <span className="text-[14px] font-sora text-on-surface font-bold leading-snug tabular-nums">
+              <span className="text-[13.5px] sm:text-[14px] font-sora text-on-surface font-bold leading-snug tabular-nums break-words">
                 Deposite R$ 20 e jogue com R$ 100
               </span>
             </div>
@@ -899,31 +943,33 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           </button>
         </div>
 
-        <div className="rounded-2xl p-4 bg-surface-container-low border border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-            <div className="w-11 h-11 rounded-xl bg-surface-container-high border border-outline-variant text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[22px]">install_mobile</span>
+        {!isInstalled && (
+          <div className="rounded-2xl p-4 bg-surface-container-low border border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3 overflow-hidden min-w-0">
+            <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+              <div className="w-11 h-11 rounded-xl bg-surface-container-high border border-outline-variant text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]">install_mobile</span>
+              </div>
+              <div className="flex flex-col min-w-0 gap-0.5 flex-1">
+                <span className="text-[12px] font-space text-on-surface-variant leading-snug break-words">
+                  Aplicativo na Tela Inicial
+                </span>
+                <span className="text-[13.5px] sm:text-[14px] font-sora text-on-surface font-bold leading-snug break-words">
+                  Acesso rápido em tela cheia
+                </span>
+              </div>
             </div>
-            <div className="flex flex-col min-w-0 gap-0.5">
-              <span className="text-[12px] font-space text-on-surface-variant leading-snug">
-                Aplicativo na Tela Inicial
-              </span>
-              <span className="text-[14px] font-sora text-on-surface font-bold leading-snug">
-                Acesso rápido em tela cheia
-              </span>
-            </div>
+            <button
+              onClick={() => {
+                sound.playClick();
+                onOpenInstall();
+              }}
+              className="h-11 w-full sm:w-auto px-4 rounded-xl bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-on-surface font-space text-[12px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer whitespace-nowrap flex items-center justify-center"
+              type="button"
+            >
+              Instalar
+            </button>
           </div>
-          <button
-            onClick={() => {
-              sound.playClick();
-              onOpenInstall();
-            }}
-            className="h-11 w-full sm:w-auto px-4 rounded-xl bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-on-surface font-space text-[12px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer whitespace-nowrap flex items-center justify-center"
-            type="button"
-          >
-            Instalar
-          </button>
-        </div>
+        )}
       </section>
 
       {/* 8. RODAPÉ DE CONFIANÇA */}

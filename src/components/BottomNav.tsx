@@ -2,7 +2,7 @@ import React from 'react';
 import { ActiveTab } from '../types/casino';
 import { sound } from '../utils/audio';
 
-export type BottomNavKey = 'menu' | 'explore' | 'cassino' | 'promos';
+export type BottomNavKey = 'menu' | 'explore' | 'cassino' | 'wallet';
 
 interface BottomNavProps {
   activeKey: BottomNavKey;
@@ -21,7 +21,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { key: 'menu', label: 'Menu', icon: 'menu', onClick: onOpenMenu },
     { key: 'explore', label: 'Explorar', icon: 'manage_search', onClick: onExplore },
     { key: 'cassino', label: 'Cassino', icon: 'playing_cards', onClick: () => onSelectTab('home') },
-    { key: 'promos', label: 'Promoções', icon: 'campaign', onClick: () => onSelectTab('wallet') },
+    { key: 'wallet', label: 'Carteira', icon: 'wallet', onClick: () => onSelectTab('wallet') },
   ];
 
   return (

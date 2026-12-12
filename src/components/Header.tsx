@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
     },
     {
       id: 'wallet',
-      label: 'Promoções',
+      label: 'Carteira',
       isActive: activeTab === 'wallet',
       onClick: () => onSelectTab('wallet'),
     },
@@ -65,23 +65,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="fixed top-0 inset-x-0 z-50 pt-safe bg-[#0d0e12]/95 backdrop-blur-xl border-b border-outline-variant/70">
-      <div className="max-w-6xl mx-auto h-14 px-4 flex items-center justify-between gap-4 sm:gap-8">
+      <div className="max-w-6xl mx-auto h-14 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-8 overflow-hidden">
         {/* Zone 1: Brand Emblem + Wordmark */}
         <button
           onClick={() => {
             sound.playClick();
             onGoHome();
           }}
-          className="flex items-center gap-2.5 text-left active:scale-95 transition-transform cursor-pointer whitespace-nowrap shrink-0"
+          className="flex items-center gap-2 sm:gap-2.5 text-left active:scale-95 transition-transform cursor-pointer whitespace-nowrap shrink-0"
           type="button"
         >
           <img
             src="/assets/aistudio/IMG-20261205-WA0088_19867343.jpg"
             alt="89R"
             referrerPolicy="no-referrer"
-            className="w-9 h-9 rounded-xl object-cover border border-primary/50 shadow-[0_4px_14px_rgba(245,185,56,0.25)] shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-primary/50 shadow-[0_4px_14px_rgba(245,185,56,0.25)] shrink-0"
           />
-          <span className="font-sora font-extrabold text-[19px] tracking-tight text-on-surface whitespace-nowrap shrink-0">
+          <span className="font-sora font-extrabold text-[17px] sm:text-[19px] tracking-tight text-on-surface whitespace-nowrap shrink-0">
             89<span className="text-primary">R</span>
           </span>
         </button>
@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Zone 3: Auth & Wallet Actions */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center justify-end gap-1 sm:gap-2.5 flex-1 min-w-0">
           {isAuthenticated ? (
             <>
               <div
@@ -116,14 +116,14 @@ export const Header: React.FC<HeaderProps> = ({
                   sound.playClick();
                   onOpenDeposit();
                 }}
-                className="flex items-center gap-2 bg-surface-container-low rounded-xl py-1 pl-3 pr-1 border border-outline-variant cursor-pointer hover:border-primary/50 transition-colors"
+                className="flex items-center gap-1.5 sm:gap-2 bg-surface-container-low rounded-xl py-1 pl-2 sm:pl-3 pr-1 border border-outline-variant cursor-pointer hover:border-primary/50 transition-colors min-w-0 max-w-full"
                 title="Depositar via PIX"
               >
-                <div className="flex flex-col text-left leading-none">
-                  <span className="text-[10px] font-space text-on-surface-variant whitespace-nowrap">
+                <div className="flex flex-col text-left leading-none min-w-0">
+                  <span className="text-[9px] sm:text-[10px] font-space text-on-surface-variant truncate">
                     {player.bonusBalanceCents > 0 ? 'Saldo + Bônus' : 'Saldo'}
                   </span>
-                  <span className="text-[13px] font-sora font-bold text-primary tabular-nums whitespace-nowrap mt-0.5">
+                  <span className="text-[11px] sm:text-[13px] font-sora font-bold text-primary tabular-nums truncate mt-0.5">
                     {formatBRL(playableBalanceCents)}
                   </span>
                 </div>
@@ -134,10 +134,10 @@ export const Header: React.FC<HeaderProps> = ({
                     sound.playClick();
                     onOpenDeposit();
                   }}
-                  className="h-8 px-2.5 rounded-lg bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-7 sm:h-8 px-1.5 sm:px-2.5 rounded-lg bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                   type="button"
                 >
-                  <span className="material-symbols-outlined text-[15px]">add</span>
+                  <span className="material-symbols-outlined text-[14px] sm:text-[15px]">add</span>
                   <span className="hidden sm:inline">PIX</span>
                 </button>
               </div>
@@ -147,11 +147,11 @@ export const Header: React.FC<HeaderProps> = ({
                   onToggleSound();
                   sound.playClick();
                 }}
-                className="w-10 h-10 rounded-xl bg-surface-container-low border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-surface-container-low border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 title={player.soundEnabled ? 'Silenciar Áudio' : 'Ativar Sons'}
                 type="button"
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px] sm:text-[18px]">
                   {player.soundEnabled ? 'volume_up' : 'volume_off'}
                 </span>
               </button>
@@ -163,12 +163,12 @@ export const Header: React.FC<HeaderProps> = ({
                   onOpenProfile();
                 }}
                 title={`Minha Conta (${player.name})`}
-                className="w-10 h-10 rounded-xl p-0.5 border border-primary/60 bg-surface-container-low active:scale-95 transition-transform cursor-pointer shrink-0"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl p-0.5 border border-primary/60 bg-surface-container-low active:scale-95 transition-transform cursor-pointer shrink-0"
               >
                 <img
                   alt={`Perfil de ${player.name}`}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full rounded-[10px] object-cover"
+                  className="w-full h-full rounded-[9px] object-cover"
                   src={player.avatarUrl}
                 />
               </button>
@@ -180,7 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
                   sound.playClick();
                   onSelectTab('wallet');
                 }}
-                className="hidden sm:flex items-center gap-1.5 px-3 h-10 rounded-xl bg-surface-container-low border border-outline-variant cursor-pointer hover:border-primary/40 transition-colors"
+                className="hidden sm:flex items-center gap-1.5 px-3 h-10 rounded-xl bg-surface-container-low border border-outline-variant cursor-pointer hover:border-primary/40 transition-colors shrink-0"
                 title="Seu Bônus Inicial de Boas-Vindas"
               >
                 <span className="text-[11px] font-space text-on-surface-variant whitespace-nowrap">
@@ -197,7 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
                   sound.playClick();
                   onOpenAuth('login');
                 }}
-                className="h-10 px-4 rounded-xl bg-surface-container-low border border-primary/40 text-primary hover:bg-surface-container hover:border-primary/70 font-space text-[13px] font-bold active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl bg-surface-container-low border border-primary/40 text-primary hover:bg-surface-container hover:border-primary/70 font-space text-[11px] sm:text-[13px] font-bold active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Entrar
               </button>
@@ -208,7 +208,7 @@ export const Header: React.FC<HeaderProps> = ({
                   sound.playClick();
                   onOpenAuth('register');
                 }}
-                className="h-10 px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[13px] font-extrabold shadow-[0_4px_16px_rgba(245,185,56,0.28)] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[11px] sm:text-[13px] font-extrabold shadow-[0_4px_16px_rgba(245,185,56,0.28)] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Registrar
               </button>

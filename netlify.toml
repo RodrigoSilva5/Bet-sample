@@ -60,6 +60,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/crash/aero/round"
+  to = "/.netlify/functions/aero-round"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/audit/status"
   to = "/.netlify/functions/audit-auth?action=status"
   status = 200

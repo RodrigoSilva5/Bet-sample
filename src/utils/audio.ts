@@ -7,6 +7,10 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private rocketOsc: OscillatorNode | null = null;
   private rocketGain: GainNode | null = null;
+  private rocketLfo: OscillatorNode | null = null;
+  private winterOscA: OscillatorNode | null = null;
+  private winterOscB: OscillatorNode | null = null;
+  private winterGain: GainNode | null = null;
   private isMuted: boolean = false;
 
   private initContext() {
@@ -25,6 +29,92 @@ class SoundEngine {
     this.isMuted = muted;
     if (muted) {
       this.stopRocketHum();
+      this.stopWinterAmbient();
+    }
+  }
+
+  public startWinterAmbient() {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.ctx || this.winterOscA) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.022, now + 1.2);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now);
+
+      const oscA = this.ctx.createOscillator();
+      oscA.type = 'sine';
+      oscA.frequency.setValueAtTime(196.0, now); // G3
+
+      const oscB = this.ctx.createOscillator();
+      oscB.type = 'triangle';
+      oscB.frequency.setValueAtTime(293.66, now); // D4 soft fifth pad
+
+      oscA.connect(filter);
+      oscB.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      oscA.start(now);
+      oscB.start(now);
+      this.winterOscA = oscA;
+      this.winterOscB = oscB;
+      this.winterGain = gain;
+    } catch {
+      // ignore
+    }
+  }
+
+  public stopWinterAmbient() {
+    if (this.winterOscA || this.winterOscB) {
+      try {
+        if (this.winterGain && this.ctx) {
+          this.winterGain.gain.linearRampToValueAtTime(0.0005, this.ctx.currentTime + 0.15);
+        }
+        const stopAt = this.ctx ? this.ctx.currentTime + 0.16 : 0;
+        this.winterOscA?.stop(stopAt);
+        this.winterOscB?.stop(stopAt);
+        this.winterOscA?.disconnect();
+        this.winterOscB?.disconnect();
+      } catch {
+        // ignore
+      }
+      this.winterOscA = null;
+      this.winterOscB = null;
+      this.winterGain = null;
+    }
+  }
+
+  public playBetPlaced() {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const freqs = [660, 990];
+      freqs.forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+
+        gain.gain.setValueAtTime(0.11, now + idx * 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.12);
+
+        osc.connect(gain);
+        gain.connect(this.ctx!.destination);
+        osc.start(now + idx * 0.045);
+        osc.stop(now + idx * 0.045 + 0.12);
+      });
+    } catch {
+      // ignore
     }
   }
 
@@ -146,25 +236,36 @@ class SoundEngine {
       if (this.rocketOsc) {
         this.stopRocketHum();
       }
+      const now = this.ctx.currentTime;
       this.rocketOsc = this.ctx.createOscillator();
       this.rocketGain = this.ctx.createGain();
+      this.rocketLfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
 
       this.rocketOsc.type = 'sawtooth';
-      this.rocketOsc.frequency.setValueAtTime(90, this.ctx.currentTime);
+      this.rocketOsc.frequency.setValueAtTime(68, now);
+      this.rocketOsc.frequency.linearRampToValueAtTime(98, now + 0.65);
 
-      this.rocketGain.gain.setValueAtTime(0.01, this.ctx.currentTime);
-      this.rocketGain.gain.linearRampToValueAtTime(0.08, this.ctx.currentTime + 0.5);
+      // Subtle propeller flutter modulation
+      this.rocketLfo.type = 'sine';
+      this.rocketLfo.frequency.setValueAtTime(14, now);
+      lfoGain.gain.setValueAtTime(6, now);
+      this.rocketLfo.connect(lfoGain);
+      lfoGain.connect(this.rocketOsc.frequency);
 
-      // Low pass filter to make it sound like a rumbling thruster
+      this.rocketGain.gain.setValueAtTime(0.01, now);
+      this.rocketGain.gain.linearRampToValueAtTime(0.065, now + 0.45);
+
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(320, this.ctx.currentTime);
+      filter.frequency.setValueAtTime(290, now);
 
       this.rocketOsc.connect(filter);
       filter.connect(this.rocketGain);
       this.rocketGain.connect(this.ctx.destination);
 
-      this.rocketOsc.start();
+      this.rocketOsc.start(now);
+      this.rocketLfo.start(now);
     } catch {
       // ignore
     }
@@ -173,9 +274,8 @@ class SoundEngine {
   public updateRocketPitch(multiplier: number) {
     if (!this.rocketOsc || !this.ctx || this.isMuted) return;
     try {
-      // Frequency goes from 90Hz at 1x to ~380Hz at 30x
-      const targetFreq = Math.min(480, 90 + Math.log2(Math.max(1, multiplier)) * 75);
-      this.rocketOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
+      const targetFreq = Math.min(340, 92 + Math.log2(Math.max(1, multiplier)) * 58);
+      this.rocketOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.12);
     } catch {
       // ignore
     }
@@ -187,13 +287,17 @@ class SoundEngine {
         if (this.rocketGain && this.ctx) {
           this.rocketGain.gain.linearRampToValueAtTime(0.001, this.ctx.currentTime + 0.1);
         }
-        this.rocketOsc.stop(this.ctx ? this.ctx.currentTime + 0.1 : 0);
+        const stopAt = this.ctx ? this.ctx.currentTime + 0.1 : 0;
+        this.rocketOsc.stop(stopAt);
+        this.rocketLfo?.stop(stopAt);
         this.rocketOsc.disconnect();
+        this.rocketLfo?.disconnect();
       } catch {
         // ignore
       }
       this.rocketOsc = null;
       this.rocketGain = null;
+      this.rocketLfo = null;
     }
   }
 
@@ -674,6 +778,69 @@ class SoundEngine {
       gain.connect(this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.25);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** High rhythmic beep for Aviator pre-takeoff countdown */
+  public playCountdownBeep(finalTakeoff: boolean = false) {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(finalTakeoff ? 1174.66 : 880, now);
+      if (finalTakeoff) {
+        osc.frequency.exponentialRampToValueAtTime(1480, now + 0.14);
+      }
+
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (finalTakeoff ? 0.16 : 0.08));
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + (finalTakeoff ? 0.16 : 0.08));
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Descending engine fly-away tone when round ends */
+  public playFlyAway() {
+    this.stopRocketHum();
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(360, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.42);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(650, now);
+      filter.frequency.exponentialRampToValueAtTime(140, now + 0.42);
+
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.44);
     } catch {
       // ignore
     }

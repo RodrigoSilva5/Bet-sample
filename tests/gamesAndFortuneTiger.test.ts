@@ -11,6 +11,13 @@ import {
   TARGET_RTP,
 } from '../server/fortuneTiger.ts';
 import {
+  AERO_POST_FIRST_DEPOSIT_RTP,
+  AERO_TARGET_RTP,
+  generateAeroCrashPoint,
+  handleAeroCrashRound,
+  resolveAeroTargetRtp,
+} from '../server/aeroCrash.ts';
+import {
   getGameRolloverContributionCents,
   getGameRolloverWeight,
 } from '../src/services/warmupService.ts';
@@ -34,6 +41,7 @@ import {
   evaluateSlotGrid,
   PLINKO_PAYOUT_TABLES,
   playPlinkoBall,
+  generateCrashPoint,
   SlotSymId,
 } from '../src/utils/provablyFair.ts';
 
@@ -179,12 +187,13 @@ test('handleFortuneTigerSpin guarantees Dry Spell Cap, Section 4 payload, and ex
   assert.ok(mysterySeen, 'Expected at least one Mystery Card reveal within 300 spins');
 });
 
-test('Rollover contribution weight is 100% for Fortune Tiger and 0% for other games', () => {
-  assert.equal(getGameRolloverWeight('Fortune Tiger'), 1.0);
-  assert.equal(getGameRolloverWeight('fortune-tiger'), 1.0);
-  assert.equal(getGameRolloverContributionCents('Fortune Tiger', 1000), 1000);
+test('Rollover contribution weight is 100% for Fortune Tiger and Aviator, and 0% for other games', () => {
+  for (const eligibleGame of ['Fortune Tiger', 'fortune-tiger', 'Aviator', 'aviator', 'Crash Live', 'crash']) {
+    assert.equal(getGameRolloverWeight(eligibleGame), 1.0);
+    assert.equal(getGameRolloverContributionCents(eligibleGame, 1000), 1000);
+  }
 
-  for (const game of ['Crash Live', 'Mines Cyber', 'Quantum Dice', 'Plinko Cyber', 'aviator']) {
+  for (const game of ['Mines Cyber', 'Quantum Dice', 'Plinko Cyber']) {
     assert.equal(getGameRolloverWeight(game), 0);
     assert.equal(getGameRolloverContributionCents(game, 1000), 0);
   }
@@ -296,4 +305,43 @@ test('SoundEngine configures BGM theme track, clamps BGM/SFX volumes, toggles mu
   engine.playWinFanfare('BIG_WIN');
   engine.playWinFanfare('FULL_SCREEN');
   engine.destroy();
+});
+
+test('Aero Crash mirrors Fortune Tiger pre-deposit (92%) and post-first-deposit (85%) RTP policy', () => {
+  assert.equal(AERO_TARGET_RTP, TARGET_RTP);
+  assert.equal(AERO_POST_FIRST_DEPOSIT_RTP, POST_FIRST_DEPOSIT_RTP);
+  assert.equal(resolveAeroTargetRtp(false), 0.92);
+  assert.equal(resolveAeroTargetRtp(true), 0.85);
+
+  // Instant 1.00x threshold matches 1 - RTP (8% before 1st deposit, 15% after 1st deposit)
+  assert.equal(generateAeroCrashPoint(false, 0.07), 1.0);
+  assert.ok(generateAeroCrashPoint(false, 0.08) >= 1.01);
+  assert.equal(generateAeroCrashPoint(true, 0.14), 1.0);
+  assert.ok(generateAeroCrashPoint(true, 0.15) >= 1.01);
+
+  // Same random float yields lower multiplier after 1st deposit (0.85 vs 0.92)
+  assert.equal(generateAeroCrashPoint(false, 0.54), 2.0);
+  assert.equal(generateAeroCrashPoint(true, 0.54), 1.84);
+
+  const preRound = handleAeroCrashRound({ userId: 'usr_pre', hasFirstDeposit: false });
+  assert.equal(preRound.status, 200);
+  assert.equal(preRound.body.success, true);
+  assert.equal(preRound.body.targetRtp, 0.92);
+  assert.equal(preRound.body.postFirstDepositActive, false);
+  assert.ok(typeof preRound.body.seedHash === 'string' && preRound.body.seedHash.length === 64);
+
+  const postRound = handleAeroCrashRound({ userId: 'usr_post', hasFirstDeposit: true });
+  assert.equal(postRound.status, 200);
+  assert.equal(postRound.body.success, true);
+  assert.equal(postRound.body.targetRtp, 0.85);
+  assert.equal(postRound.body.postFirstDepositActive, true);
+  assert.ok(typeof postRound.body.crashPoint === 'number' && postRound.body.crashPoint >= 1.0);
+
+  // Fallback client generator stays bounded [1.00, 150.00]
+  for (let i = 0; i < 40; i++) {
+    const cPre = generateCrashPoint(false);
+    const cPost = generateCrashPoint(true);
+    assert.ok(cPre >= 1.0 && cPre <= 150.0);
+    assert.ok(cPost >= 1.0 && cPost <= 150.0);
+  }
 });

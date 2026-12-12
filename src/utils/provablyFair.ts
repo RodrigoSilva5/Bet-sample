@@ -119,20 +119,23 @@ export function diceMultiplierBps(direction: DiceDirection, threshold: number, h
 }
 
 // ================= CRASH MATH ================= //
+export const AERO_TARGET_RTP = 0.92;
+export const AERO_POST_FIRST_DEPOSIT_RTP = 0.85;
+
 /**
- * Calculates a crash point for a given round based on a random float or seed.
- * Follows 97% - 98.5% RTP distribution with house edge.
+ * Calculates a crash point for a given round matching the Fortune Tiger RTP policy:
+ * - Before 1st deposit: 92% RTP (8% instant 1.00x crash rate)
+ * - After 1st deposit:  85% RTP (15% instant 1.00x crash rate)
  */
-export function generateCrashPoint(): number {
+export function generateCrashPoint(hasFirstDeposit: boolean = false): number {
+  const targetRtp = hasFirstDeposit ? AERO_POST_FIRST_DEPOSIT_RTP : AERO_TARGET_RTP;
   const rand = Math.random();
-  // 3% chance of instant crash at 1.00x
-  if (rand < 0.03) {
-    return 1.00;
+  const instantCrashThreshold = Math.round((1 - targetRtp) * 10000) / 10000;
+  if (rand < instantCrashThreshold) {
+    return 1.0;
   }
-  // Exponential distribution with long tail up to 100x+
-  const mult = 0.99 / (1 - rand);
-  // Round to 2 decimal places
-  return Math.max(1.01, Math.min(150.00, Math.floor(mult * 100) / 100));
+  const mult = targetRtp / (1 - rand);
+  return Math.max(1.01, Math.min(150.0, Math.floor(mult * 100) / 100));
 }
 
 // ================= 3x3 SLOT MATH (GUIA TÉCNICO SEÇÃO 9) ================= //

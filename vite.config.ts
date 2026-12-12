@@ -14,14 +14,22 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'assets/aistudio/IMG-20261205-WA0088_19867343.jpg'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'assets/aistudio/IMG-20261205-WA0088_19867343.jpg',
+        ],
         manifest: {
           id: '/',
           name: '89R – Cassino Online',
           short_name: '89R',
-          description: 'Plataforma de cassino brasileira 89R com Fortune Tiger, Crash Live, Mines, Dice e PIX instantâneo.',
-          theme_color: '#0c0d17',
-          background_color: '#0c0d17',
+          description: 'Plataforma de cassino brasileira 89R com Fortune Tiger, Aviator e depósitos via PIX instantâneo.',
+          lang: 'pt-BR',
+          theme_color: '#0d0e12',
+          background_color: '#0d0e12',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -48,11 +56,44 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/webhooks\//, /^\/\.netlify\//],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'classic',
+          suppressWarnings: true,
         },
       }),
     ],

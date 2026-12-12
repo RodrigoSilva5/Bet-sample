@@ -452,7 +452,7 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
                 Métricas Pós-Deploy &amp; Auditoria de Giros
               </h2>
               <p className="font-space text-[12px] text-on-surface-variant truncate tabular-nums">
-                Motor RNG RTP 92,0% · Retenção LDW · Somente Fortune Tiger conta 100% no rollover
+                Motor RNG RTP 92,0% · Retenção LDW · Fortune Tiger e Aviator contam 100% no rollover
               </p>
             </div>
           </div>

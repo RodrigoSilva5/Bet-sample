@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { handleCheckStatus, handleCreatePix, handlePixHealth, handleWebhook } from './server/panteraPay.ts';
 import { handleFortuneTigerSpin } from './server/fortuneTiger.ts';
+import { handleAeroCrashRound } from './server/aeroCrash.ts';
 import {
   handleAuditSessionCheck,
   handleAuditSetup,
@@ -114,6 +115,15 @@ async function startServer() {
 
   // Authoritative slot spin endpoint
   app.post('/api/slots/fortune-tiger/spin', fortuneTigerSpinRoute);
+
+  // Authoritative Aero crash round endpoint (mirrors pre/post-first-deposit RTP)
+  app.post('/api/crash/aero/round', (req, res) => {
+    const result = handleAeroCrashRound({
+      userId: req.body?.userId,
+      hasFirstDeposit: req.body?.hasFirstDeposit,
+    });
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
 
   // Restricted KPI & Audit access-key verification endpoints
   app.get('/api/audit/status', (_req, res) => {

@@ -146,9 +146,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     if (!rolloverDone) {
       missingReasons.push(
-        `Complete 100% da meta de rollover (faltam ${formatBRL(
-          Math.max(0, rolloverTarget - rolloverWagered)
-        )} em apostas).`
+        isAuthenticated
+          ? `Complete 100% da meta de rollover (faltam ${formatBRL(
+              Math.max(0, rolloverTarget - rolloverWagered)
+            )} em apostas).`
+          : 'Complete 100% da meta de rollover do bônus após criar sua conta.'
       );
     }
     if (isAuthenticated && player.firstDepositClaimed && daysDone && rolloverDone && player.realBalanceCents < 2000) {
@@ -249,7 +251,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
             {/* Requirement 2: 100% Rollover */}
             <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40">
-              <div className="flex items-center justify-between text-[12px] font-space">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
                 <span className="font-semibold text-on-surface flex items-center gap-1.5">
                   <span
                     className={`material-symbols-outlined text-[16px] ${
@@ -262,7 +264,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </span>
                 <span className="font-bold text-secondary tabular-nums">
                   {rolloverTarget > 0
-                    ? `${rolloverPct}% (${formatBRL(rolloverWagered)} / ${formatBRL(rolloverTarget)})`
+                    ? isAuthenticated
+                      ? `${rolloverPct}% (${formatBRL(rolloverWagered)} / ${formatBRL(rolloverTarget)})`
+                      : `${rolloverPct}% concluído`
                     : '100%'}
                 </span>
               </div>
@@ -273,7 +277,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 />
               </div>
               <span className="text-[11px] font-space text-outline">
-                Contribuição por jogo: 100% no Fortune Tiger · 0% nos demais jogos.
+                Contribuição por jogo: 100% no Fortune Tiger e Aviator · 0% nos demais jogos.
               </span>
             </div>
           </div>
@@ -421,16 +425,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
       <div className="flex flex-col w-full max-w-3xl mx-auto gap-4 select-none pb-24 md:pb-12 pt-3">
         {renderWithdrawalModal()}
 
-        <div className="rounded-2xl bg-surface-container-low border border-outline-variant p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-12 h-12 rounded-xl bg-primary-container/15 text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[26px]">account_balance_wallet</span>
+        <div className="rounded-2xl bg-surface-container-low border border-outline-variant p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-primary-container/15 text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[24px] sm:text-[26px]">wallet</span>
             </div>
-            <div className="flex flex-col gap-1">
-              <h2 className="font-sora text-[18px] font-extrabold text-on-surface">
+            <div className="flex flex-col gap-1 min-w-0 flex-1">
+              <h2 className="font-sora text-[16px] sm:text-[18px] font-extrabold text-on-surface break-words">
                 Carteira de Visitante
               </h2>
-              <p className="font-space text-[12px] text-on-surface-variant max-w-md leading-relaxed">
+              <p className="font-space text-[12px] text-on-surface-variant max-w-md leading-relaxed break-words">
                 Você tem{' '}
                 <strong className="text-secondary tabular-nums">
                   {formatBRL(player.bonusBalanceCents)}
@@ -440,14 +444,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => {
                 sound.playClick();
                 onOpenAuth('login');
               }}
-              className="h-11 px-4 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface font-space text-[12px] font-bold cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial h-11 px-4 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface font-space text-[12px] font-bold cursor-pointer whitespace-nowrap"
             >
               Entrar
             </button>
@@ -457,32 +461,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 sound.playClick();
                 onOpenAuth('register');
               }}
-              className="h-11 px-5 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-bold shadow-[0_6px_18px_rgba(225,29,72,0.4)] cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial h-11 px-4 sm:px-5 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-bold shadow-[0_6px_18px_rgba(225,29,72,0.4)] cursor-pointer whitespace-nowrap"
             >
               Salvar Bônus & Criar Conta
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-1">
-            <span className="text-[11px] font-space text-on-surface-variant font-semibold">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 w-full">
+          <div className="p-3 sm:p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-1 min-w-0 overflow-hidden">
+            <span className="text-[10.5px] sm:text-[11px] font-space text-on-surface-variant font-semibold truncate">
               Saldo Real (Sacável)
             </span>
-            <span className="font-sora text-[22px] font-extrabold text-on-surface tabular-nums">
+            <span className="font-sora text-[14px] sm:text-[22px] font-extrabold text-on-surface tabular-nums truncate">
               {formatBRL(player.realBalanceCents)}
             </span>
-            <span className="text-[11px] font-space text-outline">Disponível após 1º PIX</span>
+            <span className="text-[10.5px] sm:text-[11px] font-space text-outline leading-snug break-words">Disponível após 1º PIX</span>
           </div>
 
-          <div className="p-4 rounded-2xl bg-surface-container-low border border-secondary-container/40 flex flex-col gap-1">
-            <span className="text-[11px] font-space text-secondary font-semibold">
+          <div className="p-3 sm:p-4 rounded-2xl bg-surface-container-low border border-secondary-container/40 flex flex-col gap-1 min-w-0 overflow-hidden">
+            <span className="text-[10.5px] sm:text-[11px] font-space text-secondary font-semibold truncate">
               Bônus de Boas-Vindas
             </span>
-            <span className="font-sora text-[22px] font-extrabold text-secondary tabular-nums">
+            <span className="font-sora text-[14px] sm:text-[22px] font-extrabold text-secondary tabular-nums truncate">
               {formatBRL(player.bonusBalanceCents)}
             </span>
-            <span className="text-[11px] font-space text-outline tabular-nums">
+            <span className="text-[10.5px] sm:text-[11px] font-space text-outline tabular-nums leading-snug break-words">
               {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · Rollover {rolloverPct}%
             </span>
           </div>
@@ -529,24 +533,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
       {renderWithdrawalModal()}
 
       {/* HEADER */}
-      <section className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-bold">
-            <span className="material-symbols-outlined text-[20px]">account_balance_wallet</span>
+      <section className="flex items-center justify-between gap-2 px-1 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-bold shrink-0">
+            <span className="material-symbols-outlined text-[20px]">wallet</span>
           </div>
-          <div>
-            <h2 className="font-sora text-[18px] font-extrabold text-on-surface">Minha Carteira</h2>
-            <span className="text-[12px] font-space text-on-surface-variant">{player.name}</span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-sora text-[17px] sm:text-[18px] font-extrabold text-on-surface truncate">Minha Carteira</h2>
+            <span className="block text-[12px] font-space text-on-surface-variant truncate">{player.name}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
               sound.playClick();
               onOpenProfile();
             }}
-            className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-space text-[12px] font-bold border border-outline-variant hover:border-secondary-container/60 transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-space text-[12px] font-bold border border-outline-variant hover:border-secondary-container/60 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <span className="material-symbols-outlined text-[16px]">person</span>
             <span>Conta</span>
@@ -555,25 +559,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
       </section>
 
       {/* DUAL BALANCE DISPLAY CARDS */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-1">
-          <span className="text-[11px] font-space text-on-surface-variant font-semibold">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 w-full">
+        <div className="p-3 sm:p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-1 min-w-0 overflow-hidden">
+          <span className="text-[10.5px] sm:text-[11px] font-space text-on-surface-variant font-semibold truncate">
             Saldo Real (Sacável)
           </span>
-          <span className="font-sora text-[24px] font-extrabold text-on-surface tabular-nums tracking-tight">
+          <span className="font-sora text-[14px] sm:text-[24px] font-extrabold text-on-surface tabular-nums tracking-tight truncate">
             {formatBRL(player.realBalanceCents)}
           </span>
-          <span className="text-[11px] font-space text-outline">Depósitos PIX e Prêmios Reais</span>
+          <span className="text-[10.5px] sm:text-[11px] font-space text-outline leading-snug break-words">Depósitos PIX e Prêmios Reais</span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-surface-container-low border border-secondary-container/40 flex flex-col gap-1">
-          <span className="text-[11px] font-space text-secondary font-semibold">
+        <div className="p-3 sm:p-4 rounded-2xl bg-surface-container-low border border-secondary-container/40 flex flex-col gap-1 min-w-0 overflow-hidden">
+          <span className="text-[10.5px] sm:text-[11px] font-space text-secondary font-semibold truncate">
             Saldo de Bônus
           </span>
-          <span className="font-sora text-[24px] font-extrabold text-secondary tabular-nums tracking-tight">
+          <span className="font-sora text-[14px] sm:text-[24px] font-extrabold text-secondary tabular-nums tracking-tight truncate">
             {formatBRL(player.bonusBalanceCents)}
           </span>
-          <span className="text-[11px] font-space text-outline">
+          <span className="text-[10.5px] sm:text-[11px] font-space text-outline leading-snug break-words">
             {player.bonusBalanceCents > 0
               ? 'Liberado após 7 dias distintos + 100% rollover'
               : 'Ative 5X no seu depósito PIX'}
@@ -582,9 +586,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
       </div>
 
       {/* DYNAMIC ROLLOVER & 7-DAY PROGRESS CARD */}
-      <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[12px] font-space">
+      <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-3 overflow-hidden">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
             <span className="text-on-surface font-semibold">Meta de Rollover do Bônus:</span>
             {rolloverTarget > 0 ? (
               <span className="font-bold text-secondary tabular-nums">
@@ -601,12 +605,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
             />
           </div>
           <span className="text-[11px] font-space text-outline">
-            Peso de rollover por jogo: Fortune Tiger 100% · Demais jogos 0%.
+            Peso de rollover por jogo: Fortune Tiger e Aviator 100% · Demais jogos 0%.
           </span>
         </div>
 
-        <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/50">
-          <div className="flex items-center justify-between text-[12px] font-space">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/50 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
             <span className="text-on-surface font-semibold">Frequência de 7 Dias Distintos:</span>
             <span className="font-bold text-secondary tabular-nums">
               {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias ({daysPct}%)
@@ -633,12 +637,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* QUICK ACTIONS: DEPOSIT & SIMPLE SOLICITAR SAQUE */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-3">
-          <div className="flex flex-col gap-1">
+        <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-3 overflow-hidden min-w-0">
+          <div className="flex flex-col gap-1 min-w-0">
             <span className="font-sora text-[14px] font-bold text-on-surface">
               Depositar via PIX
             </span>
-            <p className="font-space text-[12px] text-on-surface-variant">
+            <p className="font-space text-[12px] text-on-surface-variant break-words">
               Ative o Multiplicador 5X e libere o acelerador de rollover na Trilha de 7 Dias.
             </p>
           </div>
@@ -655,9 +659,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </button>
         </div>
 
-        <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
+        <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-3 overflow-hidden min-w-0">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <span className="font-sora text-[14px] font-bold text-on-surface">
                 Solicitar Saque
               </span>
@@ -665,7 +669,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · {rolloverPct}% rollover
               </span>
             </div>
-            <p className="font-space text-[12px] text-on-surface-variant">
+            <p className="font-space text-[12px] text-on-surface-variant break-words">
               {canWithdrawNow
                 ? `Saldo real disponível para saque imediato na chave ${player.pixKey || player.cpfMasked}.`
                 : 'Consulte o progresso dos 7 dias distintos e do rollover de 100% para liberar seu saque.'}
@@ -751,7 +755,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               return (
                 <div
                   key={tx.id}
-                  className="p-3 rounded-2xl bg-surface-container-low border border-outline-variant flex items-center justify-between"
+                  className="p-3 rounded-2xl bg-surface-container-low border border-outline-variant flex items-center justify-between gap-2 overflow-hidden"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div

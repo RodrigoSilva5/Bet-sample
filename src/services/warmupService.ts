@@ -80,17 +80,18 @@ export const REQUIRED_DAYS_FOR_WITHDRAWAL = 7;
 
 /**
  * Contribuição por jogo no motor de rollover:
- * Somente Fortune Tiger contribui com 100% (1.0) do valor apostado.
+ * Fortune Tiger e Aviator contribuem com 100% (1.0) do valor apostado.
  * Demais jogos contribuem 0% (0.0) para o cumprimento da trava de liquidez.
  */
 export const GAME_ROLLOVER_WEIGHTS: Record<string, number> = {
   'Fortune Tiger': 1.0,
   'fortune-tiger': 1.0,
   slot: 1.0,
-  Crash: 0,
-  'Crash Live': 0,
-  crash: 0,
-  aviator: 0,
+  Aviator: 1.0,
+  aviator: 1.0,
+  Crash: 1.0,
+  'Crash Live': 1.0,
+  crash: 1.0,
   spaceman: 0,
   Mines: 0,
   'Mines Cyber': 0,
@@ -109,7 +110,13 @@ export function getGameRolloverWeight(gameName?: string): number {
     return GAME_ROLLOVER_WEIGHTS[gameName];
   }
   const normalized = gameName.trim().toLowerCase();
-  if (normalized === 'fortune tiger' || normalized === 'fortune-tiger') {
+  if (
+    normalized === 'fortune tiger' ||
+    normalized === 'fortune-tiger' ||
+    normalized === 'aviator' ||
+    normalized === 'crash' ||
+    normalized === 'crash live'
+  ) {
     return 1.0;
   }
   return 0;
