@@ -13,11 +13,13 @@ import {
   logoutAccount,
   getCurrentAccount,
   updateAccountPayerDetails,
+  upsertServerTestAccount,
 } from '../src/services/authStorage.ts';
 import {
   WARMUP_7_DAYS,
   REQUIRED_DAYS_FOR_WITHDRAWAL,
   createInitialWarmupStreak,
+  getDistinctDaysPlayed,
   getLocalDateKey,
   normalizeStreakForToday,
   recordBetInStreak,
@@ -25,7 +27,7 @@ import {
   isBonusWithdrawalUnlocked,
   claimCurrentMissionDay,
 } from '../src/services/warmupService.ts';
-import { PlayerState } from '../src/types/casino.ts';
+import { PlayerState, TEST_ACCOUNT_USER_ID, UserAccount } from '../src/types/casino.ts';
 
 function installMemoryLocalStorage(): () => void {
   const g = globalThis as Record<string, unknown>;
@@ -202,4 +204,67 @@ test('7-day streak progression, rollover discount, and bonus withdrawal unlock r
   };
   assert.equal(isRolloverComplete(readyPlayer), true);
   assert.equal(isBonusWithdrawalUnlocked(readyPlayer, true), true);
+});
+
+test('Active session 7-day backfill applies exclusively to QA test account and leaves regular users untouched', () => {
+  const cleanupStorage = installMemoryLocalStorage();
+  try {
+    const cpf = generateValidCpf();
+    const reg = registerAccount({
+      name: 'Usuario Comum',
+      email: 'comum@example.com',
+      cpf,
+      phone: '(11) 98888-7777',
+      password: 'Password123',
+    });
+    assert.equal(reg.ok, true);
+    if (!reg.ok) return;
+
+    const regularSession = getCurrentAccount();
+    assert.ok(regularSession);
+    assert.equal(getDistinctDaysPlayed(regularSession.playerState.warmupStreak), 0);
+    assert.equal(isBonusWithdrawalUnlocked(regularSession.playerState, true), false);
+
+    // Seed an older/incomplete QA test account session in localStorage
+    const legacyQaAccount: UserAccount = {
+      ...regularSession,
+      id: TEST_ACCOUNT_USER_ID,
+      name: 'Conta Teste Produção',
+      email: 'qa@example.com',
+      passwordHash: '__server_verified__',
+      playerState: {
+        ...regularSession.playerState,
+        name: 'Conta Teste Produção',
+        realBalanceCents: 850_000,
+        bonusBalanceCents: 0,
+        rolloverWageredCents: 1000,
+        rolloverTargetCents: 25000,
+        firstDepositClaimed: false,
+        warmupStreak: createInitialWarmupStreak(),
+      },
+    };
+    localStorage.setItem('vortex_accounts_v1', JSON.stringify([legacyQaAccount, regularSession]));
+    localStorage.setItem('vortex_session_v1', JSON.stringify({ userId: TEST_ACCOUNT_USER_ID, loggedInAt: Date.now() }));
+
+    const restoredQa = getCurrentAccount();
+    assert.ok(restoredQa);
+    assert.equal(restoredQa.id, TEST_ACCOUNT_USER_ID);
+    assert.equal(getDistinctDaysPlayed(restoredQa.playerState.warmupStreak), 7);
+    assert.deepEqual(restoredQa.playerState.warmupStreak?.claimedDays, [1, 2, 3, 4, 5, 6, 7]);
+    assert.equal(isRolloverComplete(restoredQa.playerState), true);
+    assert.equal(isBonusWithdrawalUnlocked(restoredQa.playerState, true), true);
+
+    // Upsert keeps balance and enforces 7 completed days
+    const upsertedQa = upsertServerTestAccount({
+      ...legacyQaAccount,
+      playerState: {
+        ...legacyQaAccount.playerState,
+        realBalanceCents: 1_000_000,
+      },
+    });
+    assert.equal(upsertedQa.playerState.realBalanceCents, 1_000_000);
+    assert.equal(getDistinctDaysPlayed(upsertedQa.playerState.warmupStreak), 7);
+  } finally {
+    cleanupStorage();
+  }
 });

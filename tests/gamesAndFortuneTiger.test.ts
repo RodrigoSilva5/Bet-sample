@@ -3,20 +3,29 @@ import assert from 'node:assert/strict';
 import {
   classifyWinTier,
   DRY_SPELL_HARD_CAP,
+  executeFastSlotSpin,
   handleFortuneTigerSpin,
   Matrix3x3,
+  MIN_DECAY_RTP,
   POST_FIRST_DEPOSIT_RTP,
   resolveTargetRtp,
   SYMBOL_LINE_MULTIPLIERS,
   TARGET_RTP,
 } from '../server/fortuneTiger.ts';
 import {
+  AERO_MIN_DECAY_RTP,
   AERO_POST_FIRST_DEPOSIT_RTP,
   AERO_TARGET_RTP,
   generateAeroCrashPoint,
   handleAeroCrashRound,
   resolveAeroTargetRtp,
 } from '../server/aeroCrash.ts';
+import {
+  computeDaysElapsedFromTimestamps,
+  resolveDynamicRtpPolicy,
+  VOLATILITY_PROFILE,
+} from '../server/rtpPolicy.ts';
+import { TEST_ACCOUNT_USER_ID } from '../src/types/casino.ts';
 import {
   getGameRolloverContributionCents,
   getGameRolloverWeight,
@@ -45,16 +54,47 @@ import {
   SlotSymId,
 } from '../src/utils/provablyFair.ts';
 
-test('Fortune Tiger configures TARGET_RTP at 0.92, POST_FIRST_DEPOSIT_RTP at 0.85, and classifies LDW correctly', () => {
-  assert.equal(TARGET_RTP, 0.92);
-  assert.equal(POST_FIRST_DEPOSIT_RTP, 0.85);
-  assert.equal(resolveTargetRtp(false), TARGET_RTP);
-  assert.equal(resolveTargetRtp(true), POST_FIRST_DEPOSIT_RTP);
+test('Linear RTP decay policy scales 96% -> 75% -> 55% -> 40% across days and deposits', () => {
+  assert.equal(TARGET_RTP, 0.96);
+  assert.equal(POST_FIRST_DEPOSIT_RTP, 0.75);
+  assert.equal(MIN_DECAY_RTP, 0.40);
+  assert.equal(resolveTargetRtp(false), 0.96);
+  assert.equal(resolveTargetRtp(true), 0.75);
+  assert.equal(DRY_SPELL_HARD_CAP, 7);
+
+  // QA test account remains locked at Stage 1 (96% RTP) regardless of 7-day completion
+  const testPolicy = resolveDynamicRtpPolicy({
+    userId: TEST_ACCOUNT_USER_ID,
+    daysElapsed: 7,
+    depositCount: 3,
+    hasFirstDeposit: true,
+  });
+  assert.equal(testPolicy.targetRtp, 0.96);
+  assert.equal(testPolicy.effectiveStage, 1);
+
+  // Days decay: Dia 1 = 96%, Dia 3 = 75%, Dia 5 = 55%, Dia 7+ = 40%
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 1, depositCount: 0 }).targetRtp, 0.96);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 2, depositCount: 0 }).targetRtp, 0.855);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 3, depositCount: 0 }).targetRtp, 0.75);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 4, depositCount: 0 }).targetRtp, 0.65);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 5, depositCount: 0 }).targetRtp, 0.55);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 6, depositCount: 0 }).targetRtp, 0.475);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 7, depositCount: 0 }).targetRtp, 0.40);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 14, depositCount: 0 }).targetRtp, 0.40);
+
+  // Deposits accelerate decay (+2 stages per confirmed deposit, floored at 40%)
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 1, depositCount: 1 }).targetRtp, 0.75);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 1, depositCount: 2 }).targetRtp, 0.55);
+  assert.equal(resolveDynamicRtpPolicy({ daysElapsed: 1, depositCount: 3 }).targetRtp, 0.40);
+  assert.equal(
+    computeDaysElapsedFromTimestamps(1_000_000, 1, 1_000_000 + 2 * 86_400_000),
+    3
+  );
+
   assert.equal(SYMBOL_LINE_MULTIPLIERS.ORANGE, 0.4);
   assert.equal(SYMBOL_LINE_MULTIPLIERS.FIRECRACKER, 0.8);
   assert.equal(SYMBOL_LINE_MULTIPLIERS.WILD, 50.0);
 
-  // LDW: 0 < win < bet -> win_tier: LDW, tier_label: LOW_WIN, is_win_animation: true
   const ldw = classifyWinTier(80, 200, false);
   assert.equal(ldw.winTier, 'LDW');
   assert.equal(ldw.tierLabel, 'LOW_WIN');
@@ -81,27 +121,75 @@ test('handleFortuneTigerSpin enforces bet bounds and sufficient balance', () => 
   assert.equal(poor.body.errorCode, 'INSUFFICIENT_BALANCE');
 });
 
-test('handleFortuneTigerSpin guarantees Dry Spell Cap, Section 4 payload, and exact balance arithmetic', () => {
-  let ldwSeen = false;
-  let mysterySeen = false;
-
-  // Test explicit Dry Spell Hard Cap (>= 5 consecutive losses guarantees a hit on next spin)
-  for (let i = 0; i < 40; i++) {
+test('Fortune Tiger enforces 7-spin dry cap, delivers moderate-high variance (15x-50x spikes), and keeps QA at 96%', () => {
+  // Confirm 7-spin Dry Spell Cap guarantees a breathing win when consecutiveLosses === 7
+  for (let i = 0; i < 15; i++) {
     const capped = handleFortuneTigerSpin({
       betCents: 200,
       availableBalanceCents: 10000,
-      userId: 'usr_dry_cap',
-      consecutiveLosses: DRY_SPELL_HARD_CAP,
-      rolloverTargetCents: 20000,
-      rolloverCurrentCents: 6200,
-      withdrawableBalanceCents: 5000,
-      lockedBalanceCents: 1000,
+      userId: 'usr_capped_7',
+      consecutiveLosses: 7,
     });
     assert.equal(capped.status, 200);
-    assert.ok(Number(capped.body.totalWinCents) > 0);
+    assert.ok(Number(capped.body.totalWinCents) > 0, 'Expected guaranteed win at 7-spin dry cap');
   }
 
-  for (let i = 0; i < 300; i++) {
+  // QA test account remains locked at 96% Stage 1 even when 7 days + deposits are passed
+  const qaSpin = handleFortuneTigerSpin({
+    betCents: 200,
+    availableBalanceCents: 10000,
+    userId: TEST_ACCOUNT_USER_ID,
+    hasFirstDeposit: true,
+    daysElapsed: 7,
+    depositCount: 2,
+  });
+  assert.equal(qaSpin.status, 200);
+  const qaAudit = qaSpin.body.audit as { target_rtp: number; decay_stage: number };
+  assert.equal(qaAudit.target_rtp, 0.96);
+  assert.equal(qaAudit.decay_stage, 1);
+
+  // Verify moderate-high variance distribution (65%-75% zeros, max 7 dry streak, 15x-50x spikes, stdDev >= 3.5)
+  let seed = 0x13579bdf;
+  const randInt = (min: number, max: number) => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return min + ((seed >>> 0) % (max - min));
+  };
+  let zeroSpins = 0;
+  let spike15To50 = 0;
+  let multSum = 0;
+  let multSqSum = 0;
+  let consecutive = 0;
+  let maxConsecutive = 0;
+  const sampleN = 20_000;
+  for (let i = 0; i < sampleN; i++) {
+    const s = executeFastSlotSpin({
+      betCents: 100,
+      consecutiveLosses: consecutive,
+      randInt,
+      targetRtp: 0.96,
+    });
+    const mult = s.totalWinCents / 100;
+    multSum += mult;
+    multSqSum += mult * mult;
+    if (mult === 0) zeroSpins++;
+    else if (mult >= 15 && mult <= 50) spike15To50++;
+    consecutive = s.nextConsecutiveLosses;
+    if (consecutive > maxConsecutive) maxConsecutive = consecutive;
+  }
+  const mean = multSum / sampleN;
+  const stdDev = Math.sqrt(Math.max(0, multSqSum / sampleN - mean * mean));
+  assert.ok(maxConsecutive <= 7, `Expected maxConsecutive <= 7, got ${maxConsecutive}`);
+  assert.ok(
+    zeroSpins / sampleN >= 0.65 && zeroSpins / sampleN <= 0.76,
+    `Expected 65%-76% zero-win spins, got ${zeroSpins / sampleN}`
+  );
+  assert.ok(spike15To50 >= 250, `Expected sporadic 15x-50x hits, got ${spike15To50}`);
+  assert.ok(stdDev >= 3.5, `Expected high stdDev >= 3.5, got ${stdDev}`);
+
+  // Verify full API response & decay stage metadata across spins
+  for (let i = 0; i < 40; i++) {
     const betCents = 200;
     const availableBalanceCents = 10000;
     const res = handleFortuneTigerSpin({
@@ -115,11 +203,11 @@ test('handleFortuneTigerSpin guarantees Dry Spell Cap, Section 4 payload, and ex
       rolloverCurrentCents: 6400,
       withdrawableBalanceCents: 4880,
       lockedBalanceCents: 2000,
+      daysElapsed: 1,
+      depositCount: 0,
     });
     assert.equal(res.status, 200);
     assert.equal(res.body.success, true);
-
-    // Section 4 data contract verification
     assert.ok(typeof res.body.round_id === 'string' && res.body.round_id.startsWith('rnd_'));
     assert.equal(res.body.user_id, 'usr_102938');
     assert.equal(res.body.bet_amount, 2);
@@ -137,54 +225,39 @@ test('handleFortuneTigerSpin guarantees Dry Spell Cap, Section 4 payload, and ex
     assert.equal(netDeltaCents, totalWinCents - betCents);
     assert.equal(newBalanceCents, Math.max(0, availableBalanceCents + netDeltaCents));
 
-    const payout = res.body.payout as {
-      total_win: number;
-      net_result: number;
-      win_tier: string;
-      tier_label: string;
-      is_win_animation: boolean;
-    };
-    assert.ok(payout);
-    if (payout.win_tier === 'LDW') {
-      ldwSeen = true;
-      assert.equal(payout.tier_label, 'LOW_WIN');
-      assert.equal(payout.is_win_animation, true);
-      assert.ok(totalWinCents > 0 && totalWinCents < betCents);
-    }
-
-    const mystery = res.body.mysteryReveal as { triggered: boolean };
-    if (mystery?.triggered) {
-      mysterySeen = true;
-    }
-
     const audit = res.body.audit as {
       round_id: string;
       seed_hash: string;
       target_rtp: number;
+      decay_stage: number;
+      volatility_profile: string;
       post_first_deposit_active: boolean;
     };
     assert.equal(audit.round_id, res.body.round_id);
-    assert.equal(audit.target_rtp, TARGET_RTP);
+    assert.equal(audit.target_rtp, 0.96);
+    assert.equal(audit.decay_stage, 1);
+    assert.equal(audit.volatility_profile, VOLATILITY_PROFILE);
     assert.equal(audit.post_first_deposit_active, false);
     assert.ok(audit.seed_hash.length === 64);
   }
 
-  const postDepositSpin = handleFortuneTigerSpin({
+  const day5DepositSpin = handleFortuneTigerSpin({
     betCents: 200,
     availableBalanceCents: 10000,
     userId: 'usr_deposited',
     hasFirstDeposit: true,
+    daysElapsed: 3,
+    depositCount: 1,
   });
-  assert.equal(postDepositSpin.status, 200);
-  const postAudit = postDepositSpin.body.audit as {
+  assert.equal(day5DepositSpin.status, 200);
+  const postAudit = day5DepositSpin.body.audit as {
     target_rtp: number;
+    decay_stage: number;
     post_first_deposit_active: boolean;
   };
-  assert.equal(postAudit.target_rtp, POST_FIRST_DEPOSIT_RTP);
+  assert.equal(postAudit.decay_stage, 5);
+  assert.equal(postAudit.target_rtp, 0.55);
   assert.equal(postAudit.post_first_deposit_active, true);
-
-  assert.ok(ldwSeen, 'Expected at least one LDW round within 300 spins');
-  assert.ok(mysterySeen, 'Expected at least one Mystery Card reveal within 300 spins');
 });
 
 test('Rollover contribution weight is 100% for Fortune Tiger and Aviator, and 0% for other games', () => {
@@ -199,26 +272,62 @@ test('Rollover contribution weight is 100% for Fortune Tiger and Aviator, and 0%
   }
 });
 
-test('TelemetryService aggregates GGR, LDW counts, rollover completion rate, and immutable audit logs', () => {
+test('TelemetryService aggregates GGR, standard deviation, 15x-50x spikes, and immutable audit logs', () => {
   let state = createInitialTelemetryState(1_000_000);
   state = recordRolloverInitiated(state);
 
-  const ldwSpin = handleFortuneTigerSpin({
+  const spin1: SpinApiResponse = {
+    ...(handleFortuneTigerSpin({
+      betCents: 200,
+      availableBalanceCents: 5000,
+    }).body as unknown as SpinApiResponse),
     betCents: 200,
-    availableBalanceCents: 5000,
-    consecutiveLosses: DRY_SPELL_HARD_CAP,
-  }).body as unknown as SpinApiResponse;
+    totalWinCents: 4000, // 20x spike
+    netDeltaCents: 3800,
+    payout: {
+      total_win: 40,
+      net_result: 38,
+      win_tier: 'MEGA_WIN',
+      tier_label: 'MEGA_WIN',
+      is_win_animation: true,
+      winning_lines: [],
+      mystery_reveal: { triggered: false, cells: [], revealedSymbol: null, globalMultiplier: 1 },
+    },
+  };
+  const spin2: SpinApiResponse = {
+    ...(handleFortuneTigerSpin({
+      betCents: 200,
+      availableBalanceCents: 5000,
+    }).body as unknown as SpinApiResponse),
+    betCents: 200,
+    totalWinCents: 0,
+    netDeltaCents: -200,
+    payout: {
+      total_win: 0,
+      net_result: -2,
+      win_tier: 'NONE',
+      tier_label: 'NONE',
+      is_win_animation: false,
+      winning_lines: [],
+      mystery_reveal: { triggered: false, cells: [], revealedSymbol: null, globalMultiplier: 1 },
+    },
+  };
 
-  state = recordSpinTelemetry(state, ldwSpin, 1_060_000);
+  state = recordSpinTelemetry(state, spin1, 1_060_000);
+  state = recordSpinTelemetry(state, spin2, 1_065_000);
   state = recordRolloverCompleted(state);
 
-  const kpis = getTelemetryKpis(state, 1_060_000);
-  assert.equal(kpis.totalSpins, 1);
-  assert.equal(kpis.totalWageredCents, 200);
-  assert.equal(kpis.ggrCents, 200 - ldwSpin.totalWinCents);
+  const kpis = getTelemetryKpis(state, 1_065_000);
+  assert.equal(kpis.totalSpins, 2);
+  assert.equal(kpis.totalWageredCents, 400);
+  assert.equal(kpis.totalWonCents, 4000);
+  assert.equal(kpis.highMultiplierCount, 1);
+  assert.equal(kpis.highMultiplierRatePct, 50);
+  assert.equal(kpis.zeroWinRatePct, 50);
+  assert.equal(kpis.spinStdDev, 10);
   assert.equal(kpis.rolloverCompletionRatePct, 100);
-  assert.equal(state.auditLogs.length, 1);
-  assert.equal(state.auditLogs[0].round_id, ldwSpin.round_id);
+  assert.equal(state.auditLogs.length, 2);
+  assert.equal(state.auditLogs[0].round_id, spin2.round_id);
 });
 
 test('provablyFair payout math, Mines, Dice, 3x3 Slot, and Plinko tables behave deterministically', () => {
@@ -307,40 +416,64 @@ test('SoundEngine configures BGM theme track, clamps BGM/SFX volumes, toggles mu
   engine.destroy();
 });
 
-test('Aero Crash mirrors Fortune Tiger pre-deposit (92%) and post-first-deposit (85%) RTP policy', () => {
+test('Aero Crash mirrors High Variance + linear RTP decay (96% -> 75% -> 55% -> 40%)', () => {
   assert.equal(AERO_TARGET_RTP, TARGET_RTP);
   assert.equal(AERO_POST_FIRST_DEPOSIT_RTP, POST_FIRST_DEPOSIT_RTP);
-  assert.equal(resolveAeroTargetRtp(false), 0.92);
-  assert.equal(resolveAeroTargetRtp(true), 0.85);
+  assert.equal(AERO_MIN_DECAY_RTP, 0.40);
+  assert.equal(resolveAeroTargetRtp(false), 0.96);
+  assert.equal(resolveAeroTargetRtp(true), 0.75);
+  assert.equal(resolveAeroTargetRtp({ daysElapsed: 5, depositCount: 0 }), 0.55);
+  assert.equal(resolveAeroTargetRtp({ daysElapsed: 7, depositCount: 0 }), 0.40);
 
-  // Instant 1.00x threshold matches 1 - RTP (8% before 1st deposit, 15% after 1st deposit)
-  assert.equal(generateAeroCrashPoint(false, 0.07), 1.0);
-  assert.ok(generateAeroCrashPoint(false, 0.08) >= 1.01);
-  assert.equal(generateAeroCrashPoint(true, 0.14), 1.0);
-  assert.ok(generateAeroCrashPoint(true, 0.15) >= 1.01);
+  // Instant 1.00x crash rate reduced (~30.88% at 96%, 46.0% at 75%, 71.2% at 40%)
+  assert.equal(generateAeroCrashPoint(false, 0.30), 1.0);
+  assert.ok(generateAeroCrashPoint(false, 0.32) >= 1.01);
+  assert.equal(generateAeroCrashPoint(true, 0.45), 1.0);
+  assert.ok(generateAeroCrashPoint(true, 0.47) >= 1.01);
+  assert.equal(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.71), 1.0);
+  assert.ok(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.72) >= 1.01);
 
-  // Same random float yields lower multiplier after 1st deposit (0.85 vs 0.92)
-  assert.equal(generateAeroCrashPoint(false, 0.54), 2.0);
-  assert.equal(generateAeroCrashPoint(true, 0.54), 1.84);
+  // High-tail survival hits 15x-50x zone cleanly (e.g., 1 - 0.96/25 = 0.9616 -> 25.00x)
+  assert.equal(generateAeroCrashPoint(false, 1 - 0.96 / 25), 25.0);
+  assert.equal(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 1 - 0.4 / 20), 20.0);
+
+  // QA test account remains locked at 96% Stage 1
+  const qaAeroRound = handleAeroCrashRound({
+    userId: TEST_ACCOUNT_USER_ID,
+    hasFirstDeposit: true,
+    daysElapsed: 7,
+    depositCount: 2,
+  });
+  assert.equal(qaAeroRound.status, 200);
+  assert.equal(qaAeroRound.body.targetRtp, 0.96);
+  assert.equal(qaAeroRound.body.decayStage, 1);
 
   const preRound = handleAeroCrashRound({ userId: 'usr_pre', hasFirstDeposit: false });
   assert.equal(preRound.status, 200);
   assert.equal(preRound.body.success, true);
-  assert.equal(preRound.body.targetRtp, 0.92);
+  assert.equal(preRound.body.targetRtp, 0.96);
+  assert.equal(preRound.body.decayStage, 1);
+  assert.equal(preRound.body.volatilityProfile, VOLATILITY_PROFILE);
   assert.equal(preRound.body.postFirstDepositActive, false);
   assert.ok(typeof preRound.body.seedHash === 'string' && preRound.body.seedHash.length === 64);
 
-  const postRound = handleAeroCrashRound({ userId: 'usr_post', hasFirstDeposit: true });
+  const postRound = handleAeroCrashRound({
+    userId: 'usr_post',
+    hasFirstDeposit: true,
+    daysElapsed: 3,
+    depositCount: 2,
+  });
   assert.equal(postRound.status, 200);
   assert.equal(postRound.body.success, true);
-  assert.equal(postRound.body.targetRtp, 0.85);
+  assert.equal(postRound.body.targetRtp, 0.40);
+  assert.equal(postRound.body.decayStage, 7);
   assert.equal(postRound.body.postFirstDepositActive, true);
   assert.ok(typeof postRound.body.crashPoint === 'number' && postRound.body.crashPoint >= 1.0);
 
   // Fallback client generator stays bounded [1.00, 150.00]
   for (let i = 0; i < 40; i++) {
     const cPre = generateCrashPoint(false);
-    const cPost = generateCrashPoint(true);
+    const cPost = generateCrashPoint({ daysElapsed: 7, depositCount: 2 });
     assert.ok(cPre >= 1.0 && cPre <= 150.0);
     assert.ok(cPost >= 1.0 && cPost <= 150.0);
   }

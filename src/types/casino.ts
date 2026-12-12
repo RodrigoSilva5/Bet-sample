@@ -1,3 +1,5 @@
+export const TEST_ACCOUNT_USER_ID = 'usr_qa_test_10k';
+
 export type ActiveTab = 'home' | 'slots' | 'crash' | 'live' | 'wallet';
 
 export type GameId =
@@ -37,8 +39,12 @@ export interface PlayerState {
   rolloverWageredCents?: number;
   rolloverTargetCents?: number;
   firstDepositClaimed?: boolean;
+  depositCount?: number;
+  firstActivityAt?: number;
   withdrawAttempted?: boolean;
   isGuestDemo?: boolean;
+  totalBetsCount?: number;
+  totalWageredAllTimeCents?: number;
   warmupStreak?: WarmupStreakState;
 }
 

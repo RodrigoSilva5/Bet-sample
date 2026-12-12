@@ -148,6 +148,41 @@ export function createInitialWarmupStreak(): WarmupStreakState {
   };
 }
 
+export function createCompletedTestWarmupStreak(nowMs: number = Date.now()): WarmupStreakState {
+  const playedDates: string[] = [];
+  for (let offset = REQUIRED_DAYS_FOR_WITHDRAWAL - 1; offset >= 0; offset--) {
+    const dayDate = new Date(nowMs - offset * 24 * 60 * 60 * 1000);
+    playedDates.push(getLocalDateKey(dayDate));
+  }
+  const today = playedDates[playedDates.length - 1];
+  return {
+    currentDay: REQUIRED_DAYS_FOR_WITHDRAWAL,
+    lastCompletedDate: today,
+    playedDates,
+    claimedDays: [1, 2, 3, 4, 5, 6, 7],
+    todayRoundsCount: 10,
+    todayWageredCents: 5000,
+    rolloverDiscountPct: 90,
+    firstWinCelebrated: true,
+  };
+}
+
+export function ensureTestAccountPlayerState(
+  player: PlayerState,
+  nowMs: number = Date.now()
+): PlayerState {
+  const completedStreak = createCompletedTestWarmupStreak(nowMs);
+  return {
+    ...player,
+    kycApproved: true,
+    firstDepositClaimed: true,
+    rolloverWageredCents: 0,
+    rolloverTargetCents: 0,
+    isGuestDemo: false,
+    warmupStreak: completedStreak,
+  };
+}
+
 /**
  * Normalizes streak state when a new calendar day starts after claiming previous day.
  */

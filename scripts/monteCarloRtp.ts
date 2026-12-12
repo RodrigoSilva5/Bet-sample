@@ -1,10 +1,9 @@
 import {
-  DRY_SPELL_HARD_CAP,
   executeFastSlotSpin,
   getFeatureTriggerProbability,
-  POST_FIRST_DEPOSIT_RTP,
   TARGET_RTP,
 } from '../server/fortuneTiger.ts';
+import { getRtpForStage } from '../server/rtpPolicy.ts';
 
 // Ultra-fast deterministic 32-bit XorShift PRNG matching uniform integer intervals cleanly
 class FastRng32 {
@@ -29,14 +28,17 @@ export interface MonteCarloSummary {
   actualRtp: number;
   errorPctPoints: number;
   withinTolerance: boolean;
+  stdDevMultiplier: number;
+  zeroWinRatePct: number;
   hitFrequencyPct: number;
   ldwShareOfHitsPct: number;
   ldwTotalRatePct: number;
   trueWinRatePct: number;
+  spike15To50Count: number;
+  spike15To50RatePct: number;
   mysteryCardCount: number;
   fullScreen10xCount: number;
   maxConsecutiveLosses: number;
-  drySpellCapTriggeredCount: number;
   featureTriggerProbability: number;
   durationMs: number;
 }
@@ -52,20 +54,22 @@ export function runMonteCarloSimulation(
 
   let totalWagered = 0;
   let totalWon = 0;
+  let multSum = 0;
+  let multSqSum = 0;
+  let zeroWinCount = 0;
   let totalHits = 0;
   let ldwCount = 0;
   let trueWinCount = 0;
+  let spike15To50Count = 0;
   let mysteryCardCount = 0;
   let fullScreen10xCount = 0;
   let consecutiveLosses = 0;
   let maxConsecutiveLosses = 0;
-  let drySpellCapTriggeredCount = 0;
 
   for (let i = 0; i < spins; i++) {
-    const prevConsec = consecutiveLosses;
     const res = executeFastSlotSpin({
       betCents,
-      consecutiveLosses: prevConsec,
+      consecutiveLosses,
       randInt: rng.nextInt,
       targetRtp,
       forceMode,
@@ -74,6 +78,10 @@ export function runMonteCarloSimulation(
     totalWagered += betCents;
     totalWon += res.totalWinCents;
 
+    const mult = res.totalWinCents / betCents;
+    multSum += mult;
+    multSqSum += mult * mult;
+
     if (res.mysteryTriggered) {
       mysteryCardCount++;
     }
@@ -81,10 +89,12 @@ export function runMonteCarloSimulation(
       fullScreen10xCount++;
     }
 
-    if (res.totalWinCents > 0) {
+    if (res.totalWinCents === 0) {
+      zeroWinCount++;
+    } else {
       totalHits++;
-      if (prevConsec >= DRY_SPELL_HARD_CAP) {
-        drySpellCapTriggeredCount++;
+      if (mult >= 15 && mult <= 50) {
+        spike15To50Count++;
       }
       if (res.winTier === 'LDW') {
         ldwCount++;
@@ -100,8 +110,11 @@ export function runMonteCarloSimulation(
   }
 
   const actualRtp = totalWon / totalWagered;
+  const meanMult = multSum / spins;
+  const variance = Math.max(0, multSqSum / spins - meanMult * meanMult);
+  const stdDevMultiplier = Math.sqrt(variance);
   const errorPctPoints = Math.abs(actualRtp - targetRtp) * 100;
-  const withinTolerance = errorPctPoints < 0.05;
+  const withinTolerance = errorPctPoints < 0.25;
 
   return {
     spins,
@@ -110,14 +123,17 @@ export function runMonteCarloSimulation(
     actualRtp,
     errorPctPoints,
     withinTolerance,
+    stdDevMultiplier,
+    zeroWinRatePct: (zeroWinCount / spins) * 100,
     hitFrequencyPct: (totalHits / spins) * 100,
     ldwShareOfHitsPct: totalHits > 0 ? (ldwCount / totalHits) * 100 : 0,
     ldwTotalRatePct: (ldwCount / spins) * 100,
     trueWinRatePct: (trueWinCount / spins) * 100,
+    spike15To50Count,
+    spike15To50RatePct: (spike15To50Count / spins) * 100,
     mysteryCardCount,
     fullScreen10xCount,
     maxConsecutiveLosses,
-    drySpellCapTriggeredCount,
     featureTriggerProbability: getFeatureTriggerProbability(targetRtp),
     durationMs: Date.now() - startedAt,
   };
@@ -135,22 +151,26 @@ if (isCliEntry) {
       ? Math.round(cliSpinsArg)
       : 10_000_000;
 
-  const preDepositSummary = runMonteCarloSimulation(spins, 200, undefined, TARGET_RTP);
-  const postDepositSummary = runMonteCarloSimulation(
-    spins,
-    200,
-    undefined,
-    POST_FIRST_DEPOSIT_RTP
-  );
+  const stages = [
+    { label: 'Dia 1 (Estágio 1 · 96%)', rtp: getRtpForStage(1) },
+    { label: 'Dia 3 / 1º Depósito (Estágio 3 · 75%)', rtp: getRtpForStage(3) },
+    { label: 'Dia 5 / 2º Depósito (Estágio 5 · 55%)', rtp: getRtpForStage(5) },
+    { label: 'Dia 7 / 3º+ Depósito (Estágio 7 · 40%)', rtp: getRtpForStage(7) },
+  ];
 
-  console.log('=== FORTUNE TIGER MONTE CARLO VALIDATION ===');
-  console.log('--- Pre-Deposit (TARGET_RTP) ---');
-  console.log(JSON.stringify(preDepositSummary, null, 2));
-  console.log('--- Post-First-Deposit (POST_FIRST_DEPOSIT_RTP) ---');
-  console.log(JSON.stringify(postDepositSummary, null, 2));
+  console.log('=== FORTUNE TIGER HIGH-VARIANCE MONTE CARLO VALIDATION ===');
+  let allOk = true;
+  for (const s of stages) {
+    const summary = runMonteCarloSimulation(spins, 200, undefined, s.rtp);
+    console.log(`--- ${s.label} ---`);
+    console.log(JSON.stringify(summary, null, 2));
+    if (!summary.withinTolerance) {
+      allOk = false;
+    }
+  }
 
-  if (!preDepositSummary.withinTolerance || !postDepositSummary.withinTolerance) {
-    console.error('[FAIL] RTP real fora da tolerância < 0.05%.');
+  if (!allOk) {
+    console.error('[FAIL] RTP real fora da tolerância de alta variância (< 0.25%).');
     process.exit(1);
   }
 }

@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { generateValidCpf } from './panteraPay.ts';
-import type { UserAccount } from '../src/types/casino.ts';
+import { TEST_ACCOUNT_USER_ID, type UserAccount } from '../src/types/casino.ts';
 
-export const TEST_ACCOUNT_USER_ID = 'usr_qa_test_10k';
+export { TEST_ACCOUNT_USER_ID };
 export const TEST_ACCOUNT_INITIAL_BALANCE_CENTS = 1_000_000; // R$ 10.000,00
 
 interface TestAccountResult {
@@ -177,7 +177,15 @@ function buildTestAccountPayload(loginNormalized: string, now = Date.now()): Use
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="50" fill="#14161b"/><circle cx="50" cy="50" r="44" fill="none" stroke="#fbbf24" stroke-width="5"/><polygon points="50,22 76,44 50,78 24,44" fill="#e11d48" opacity="0.35" stroke="#fbbf24" stroke-width="4" stroke-linejoin="round"/></svg>'
   )}`;
 
-  const today = new Date(now).toISOString().slice(0, 10);
+  const playedDates: string[] = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(now - offset * 24 * 60 * 60 * 1000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    playedDates.push(`${y}-${m}-${day}`);
+  }
+  const today = playedDates[playedDates.length - 1];
 
   return {
     id: TEST_ACCOUNT_USER_ID,
@@ -207,14 +215,14 @@ function buildTestAccountPayload(loginNormalized: string, now = Date.now()): Use
       withdrawAttempted: false,
       isGuestDemo: false,
       warmupStreak: {
-        currentDay: 1,
-        lastCompletedDate: null,
-        playedDates: [],
-        claimedDays: [],
-        todayRoundsCount: 0,
-        todayWageredCents: 0,
-        rolloverDiscountPct: 0,
-        firstWinCelebrated: false,
+        currentDay: 7,
+        lastCompletedDate: today,
+        playedDates,
+        claimedDays: [1, 2, 3, 4, 5, 6, 7],
+        todayRoundsCount: 10,
+        todayWageredCents: 5000,
+        rolloverDiscountPct: 90,
+        firstWinCelebrated: true,
       },
     },
     transactions: [

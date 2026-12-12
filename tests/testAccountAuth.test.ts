@@ -94,6 +94,11 @@ test('testAccountAuth supports env-var credentials (no code exposure), R$ 10,000
     const envAcc = envOk.body.account as UserAccount;
     assert.equal(envAcc.playerState.realBalanceCents, 1_000_000);
     assert.equal(envAcc.passwordHash, '__server_verified__');
+    assert.equal(envAcc.playerState.rolloverTargetCents, 0);
+    assert.equal(envAcc.playerState.firstDepositClaimed, true);
+    assert.equal(envAcc.playerState.warmupStreak?.playedDates.length, 7);
+    assert.deepEqual(envAcc.playerState.warmupStreak?.claimedDays, [1, 2, 3, 4, 5, 6, 7]);
+    assert.equal(envAcc.playerState.warmupStreak?.currentDay, 7);
 
     // Formatted vs unformatted CPF env login also works seamlessly
     process.env.TEST_ACCOUNT_LOGIN = '12345678909';

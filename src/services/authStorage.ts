@@ -1,5 +1,9 @@
-import { LedgerTransaction, PlayerState, UserAccount } from '../types/casino';
-import { createInitialWarmupStreak, normalizeStreakForToday } from './warmupService';
+import { LedgerTransaction, PlayerState, TEST_ACCOUNT_USER_ID, UserAccount } from '../types/casino';
+import {
+  createInitialWarmupStreak,
+  ensureTestAccountPlayerState,
+  normalizeStreakForToday,
+} from './warmupService';
 
 const ACCOUNTS_KEY = 'vortex_accounts_v1';
 const SESSION_KEY = 'vortex_session_v1';
@@ -71,11 +75,18 @@ export function getGuestTrialState(): {
   player: PlayerState;
   transactions: LedgerTransaction[];
 } {
+  const now = Date.now();
   try {
     const raw = localStorage.getItem(GUEST_TRIAL_KEY);
     if (!raw) {
+      const freshPlayer: PlayerState = {
+        ...GUEST_PLAYER_STATE,
+        firstActivityAt: now,
+        depositCount: 0,
+        warmupStreak: createInitialWarmupStreak(),
+      };
       return {
-        player: { ...GUEST_PLAYER_STATE, warmupStreak: createInitialWarmupStreak() },
+        player: freshPlayer,
         transactions: [],
       };
     }
@@ -84,6 +95,8 @@ export function getGuestTrialState(): {
       player: {
         ...GUEST_PLAYER_STATE,
         ...(parsed.player || {}),
+        firstActivityAt: Number(parsed.player?.firstActivityAt) || now,
+        depositCount: Number(parsed.player?.depositCount) || 0,
         isGuestDemo: true,
         withdrawAttempted: Boolean(parsed.player?.withdrawAttempted),
         warmupStreak: normalizeStreakForToday(parsed.player?.warmupStreak),
@@ -92,7 +105,12 @@ export function getGuestTrialState(): {
     };
   } catch {
     return {
-      player: { ...GUEST_PLAYER_STATE, warmupStreak: createInitialWarmupStreak() },
+      player: {
+        ...GUEST_PLAYER_STATE,
+        firstActivityAt: now,
+        depositCount: 0,
+        warmupStreak: createInitialWarmupStreak(),
+      },
       transactions: [],
     };
   }
@@ -236,13 +254,15 @@ export function getCurrentAccount(): UserAccount | null {
   const accounts = readAccounts();
   const match = accounts.find((acc) => acc.id === userId) || null;
   if (!match) return null;
+  const basePlayer: PlayerState = {
+    withdrawAttempted: false,
+    ...match.playerState,
+    warmupStreak: normalizeStreakForToday(match.playerState.warmupStreak),
+  };
   return {
     ...match,
-    playerState: {
-      withdrawAttempted: false,
-      ...match.playerState,
-      warmupStreak: normalizeStreakForToday(match.playerState.warmupStreak),
-    },
+    playerState:
+      match.id === TEST_ACCOUNT_USER_ID ? ensureTestAccountPlayerState(basePlayer) : basePlayer,
   };
 }
 
@@ -312,6 +332,8 @@ export function registerAccount(params: {
     rolloverWageredCents: seededWagered,
     rolloverTargetCents: seededTarget,
     firstDepositClaimed: false,
+    depositCount: 0,
+    firstActivityAt: params.guestSeed?.playerState.firstActivityAt || Date.now(),
     withdrawAttempted: params.guestSeed?.playerState.withdrawAttempted ?? false,
     isGuestDemo: false,
     warmupStreak: normalizeStreakForToday(params.guestSeed?.playerState.warmupStreak),
@@ -391,7 +413,7 @@ export function upsertServerTestAccount(serverAccount: UserAccount): UserAccount
   const resolvedAccount: UserAccount = existing
     ? {
         ...serverAccount,
-        playerState: {
+        playerState: ensureTestAccountPlayerState({
           ...serverAccount.playerState,
           ...existing.playerState,
           realBalanceCents: Math.max(
@@ -399,11 +421,14 @@ export function upsertServerTestAccount(serverAccount: UserAccount): UserAccount
             serverAccount.playerState.realBalanceCents
           ),
           bonusBalanceCents: existing.playerState.bonusBalanceCents,
-          warmupStreak: normalizeStreakForToday(existing.playerState.warmupStreak),
-        },
-        transactions: existing.transactions.length > 0 ? existing.transactions : serverAccount.transactions,
+        }),
+        transactions:
+          existing.transactions.length > 0 ? existing.transactions : serverAccount.transactions,
       }
-    : serverAccount;
+    : {
+        ...serverAccount,
+        playerState: ensureTestAccountPlayerState(serverAccount.playerState),
+      };
 
   const filtered = accounts.filter((acc) => acc.id !== serverAccount.id);
   writeAccounts([resolvedAccount, ...filtered]);

@@ -11,6 +11,8 @@ interface CrashArenaProps {
   player: PlayerState;
   userId?: string;
   hasFirstDeposit?: boolean;
+  daysElapsed?: number;
+  depositCount?: number;
   onUpdateBalance: (
     newBalanceCents: number,
     logItem?: { type: 'bet' | 'win'; amountCents: number; game: string }
@@ -126,6 +128,8 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
   player,
   userId = 'guest',
   hasFirstDeposit = false,
+  daysElapsed = 1,
+  depositCount = 0,
   onUpdateBalance,
   onRequireDeposit,
   onOpenDeposit,
@@ -135,7 +139,7 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
   const [phase, setPhase] = useState<AviatorPhase>('waiting');
   const [currentMultiplier, setCurrentMultiplier] = useState<number>(1.0);
   const [crashPoint, setCrashPoint] = useState<number>(() =>
-    generateCrashPoint(Boolean(hasFirstDeposit))
+    generateCrashPoint({ userId, hasFirstDeposit: Boolean(hasFirstDeposit), daysElapsed, depositCount })
   );
   const [countdown, setCountdown] = useState<number>(COUNTDOWN_SECONDS);
   const [roundHash, setRoundHash] = useState<string>(
@@ -168,6 +172,10 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
   balanceRef.current = player.realBalanceCents;
   const hasFirstDepositRef = useRef<boolean>(Boolean(hasFirstDeposit));
   hasFirstDepositRef.current = Boolean(hasFirstDeposit);
+  const daysElapsedRef = useRef<number>(daysElapsed);
+  daysElapsedRef.current = daysElapsed;
+  const depositCountRef = useRef<number>(depositCount);
+  depositCountRef.current = depositCount;
   const userIdRef = useRef<string>(userId);
   userIdRef.current = userId;
   const onUpdateBalanceRef = useRef(onUpdateBalance);
@@ -245,6 +253,8 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
   const fetchNextAeroRound = async () => {
     const seq = ++roundSeqRef.current;
     const firstDep = hasFirstDepositRef.current;
+    const days = daysElapsedRef.current;
+    const deposits = depositCountRef.current;
     try {
       const response = await fetch('/api/crash/aero/round', {
         method: 'POST',
@@ -252,6 +262,8 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
         body: JSON.stringify({
           userId: userIdRef.current,
           hasFirstDeposit: firstDep,
+          daysElapsed: days,
+          depositCount: deposits,
         }),
       });
       if (response.ok) {
@@ -276,7 +288,12 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
     }
 
     if (seq !== roundSeqRef.current) return;
-    const fallbackCrash = generateCrashPoint(firstDep);
+    const fallbackCrash = generateCrashPoint({
+      userId: userIdRef.current,
+      hasFirstDeposit: firstDep,
+      daysElapsed: days,
+      depositCount: deposits,
+    });
     crashPointRef.current = fallbackCrash;
     setCrashPoint(fallbackCrash);
     const h = await sha256(`89r_aero_${Date.now()}_${fallbackCrash}`);
@@ -290,17 +307,17 @@ export const CrashArena: React.FC<CrashArenaProps> = ({
     void fetchNextAeroRound();
   }, []);
 
-  // Re-sync upcoming round immediately if player completes first PIX deposit while in waiting phase
+  // Re-sync upcoming round immediately if deposit/day state advances while in waiting phase
   useEffect(() => {
     if (
-      hasFirstDeposit &&
+      (hasFirstDeposit || depositCount > 0 || daysElapsed > 1) &&
       phaseRef.current === 'waiting' &&
       !panelARef.current.activeInRound &&
       !panelBRef.current.activeInRound
     ) {
       void fetchNextAeroRound();
     }
-  }, [hasFirstDeposit]);
+  }, [hasFirstDeposit, depositCount, daysElapsed]);
 
   const setPanelState = (id: 'A' | 'B', updater: (prev: PanelBetState) => PanelBetState) => {
     if (id === 'A') {

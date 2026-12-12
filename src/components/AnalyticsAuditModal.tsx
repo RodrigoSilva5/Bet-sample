@@ -4,8 +4,10 @@ import { sound } from '../utils/audio';
 import {
   getTelemetryKpis,
   MONTE_CARLO_BENCHMARK,
+  MONTE_CARLO_DECAY_STAGES,
   TelemetryDashboardState,
 } from '../services/telemetryService';
+import { RtpPolicyResolution } from '../../server/rtpPolicy';
 import { WinTier } from '../game/types';
 
 interface AnalyticsAuditModalProps {
@@ -14,6 +16,7 @@ interface AnalyticsAuditModalProps {
   auditToken: string | null;
   onAuditTokenChange: (token: string | null) => void;
   telemetry: TelemetryDashboardState;
+  rtpPolicy?: RtpPolicyResolution;
   rolloverWageredCents: number;
   rolloverTargetCents: number;
   withdrawableBalanceCents: number;
@@ -50,6 +53,7 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
   auditToken,
   onAuditTokenChange,
   telemetry,
+  rtpPolicy,
   rolloverWageredCents,
   rolloverTargetCents,
   withdrawableBalanceCents,
@@ -452,7 +456,9 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
                 Métricas Pós-Deploy &amp; Auditoria de Giros
               </h2>
               <p className="font-space text-[12px] text-on-surface-variant truncate tabular-nums">
-                Motor RNG RTP 92,0% · Retenção LDW · Fortune Tiger e Aviator contam 100% no rollover
+                Alta Variância (15x–50x) · RTP Dinâmico{' '}
+                {rtpPolicy ? `${(rtpPolicy.targetRtp * 100).toFixed(1)}% (Estágio ${rtpPolicy.effectiveStage}/7)` : '96%→40%'}{' '}
+                · Fortune Tiger &amp; Aviator
               </p>
             </div>
           </div>
@@ -600,15 +606,34 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
 
                   <div className="grid grid-cols-2 gap-3 text-[12px] font-space">
                     <div className="flex flex-col gap-0.5 p-2.5 rounded-lg bg-[#0e1017] border border-white/8">
-                      <span className="text-[11px] text-outline">Perdas Consecutivas</span>
-                      <span className="text-[15px] font-bold text-on-surface tabular-nums">
-                        {kpis.consecutiveLosses} / 5 (Cap)
+                      <span className="text-[11px] text-outline">RTP Ativo / Estágio</span>
+                      <span className="text-[15px] font-bold text-secondary tabular-nums">
+                        {rtpPolicy
+                          ? `${(rtpPolicy.targetRtp * 100).toFixed(1)}% · Estágio ${rtpPolicy.effectiveStage}/7`
+                          : '96.0% · Estágio 1/7'}
+                      </span>
+                      <span className="text-[10px] text-outline tabular-nums">
+                        {rtpPolicy
+                          ? `Dia ${rtpPolicy.daysElapsed} · ${rtpPolicy.depositCount} dep.`
+                          : 'Dia 1 · 0 dep.'}
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5 p-2.5 rounded-lg bg-[#0e1017] border border-white/8">
-                      <span className="text-[11px] text-outline">Velocidade de Giro</span>
+                      <span className="text-[11px] text-outline">Desvio Padrão (σ) / Sem Prêmio</span>
                       <span className="text-[15px] font-bold text-on-surface tabular-nums">
-                        {kpis.currentSpinVelocity.toFixed(1)} giros/min
+                        {kpis.spinStdDev.toFixed(2)}x · {kpis.zeroWinRatePct.toFixed(1)}%
+                      </span>
+                      <span className="text-[10px] text-outline tabular-nums">
+                        Secas atuais: {kpis.consecutiveLosses} (Máx {kpis.maxConsecutiveLosses})
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 p-2.5 rounded-lg bg-[#0e1017] border border-white/8">
+                      <span className="text-[11px] text-outline">Picos 15x–50x / Velocidade</span>
+                      <span className="text-[15px] font-bold text-secondary tabular-nums">
+                        {kpis.highMultiplierCount} ({kpis.highMultiplierRatePct.toFixed(1)}%)
+                      </span>
+                      <span className="text-[10px] text-outline tabular-nums">
+                        {kpis.currentSpinVelocity.toFixed(1)} giros/min · {kpis.mysteryTriggerCount} cartas
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5 p-2.5 rounded-lg bg-[#0e1017] border border-white/8">
@@ -620,11 +645,8 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
                       >
                         {formatBRL(kpis.sessionNetCents)}
                       </span>
-                    </div>
-                    <div className="flex flex-col gap-0.5 p-2.5 rounded-lg bg-[#0e1017] border border-white/8">
-                      <span className="text-[11px] text-outline">Cartas / Dry Cap</span>
-                      <span className="text-[15px] font-bold text-secondary tabular-nums">
-                        {kpis.mysteryTriggerCount} cartas · {kpis.drySpellBoostCount} boosts
+                      <span className="text-[10px] text-outline tabular-nums">
+                        Alta Variância Moderada (trava 7 giros)
                       </span>
                     </div>
                   </div>
@@ -722,40 +744,31 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
                 <div className="p-4 rounded-xl bg-[#141720] border border-white/10 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="font-sora text-[13px] font-bold text-on-surface">
-                      Calibração Monte Carlo (10.000.000 de Giros)
+                      Calibração Alta Variância &amp; Decaimento Linear
                     </span>
                     <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
-                      Motor CSPRNG auditado via <code className="text-secondary">npm run simulate:rtp</code>{' '}
-                      com tolerância inferior a 0,05%.
+                      Motor CSPRNG validado via <code className="text-secondary">npm run simulate:rtp</code>{' '}
+                      (Estágio 1 σ={MONTE_CARLO_BENCHMARK.stdDevMultiplier.toFixed(2)}x · Picos 15x–50x{' '}
+                      {MONTE_CARLO_BENCHMARK.spike15To50RatePct.toFixed(2)}%).
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 text-[12px] font-space tabular-nums">
-                    <div className="p-2.5 rounded-lg bg-[#0e1017] border border-white/8 flex flex-col">
-                      <span className="text-[11px] text-outline">RTP Teórico / Real</span>
-                      <span className="font-bold text-secondary">
-                        {MONTE_CARLO_BENCHMARK.theoreticalRtpPct.toFixed(2)}% /{' '}
-                        {MONTE_CARLO_BENCHMARK.actualRtpPct.toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-[#0e1017] border border-white/8 flex flex-col">
-                      <span className="text-[11px] text-outline">Margem de Erro</span>
-                      <span className="font-bold text-on-surface">
-                        {MONTE_CARLO_BENCHMARK.errorPctPoints.toFixed(3)}% (&lt; 0,05%)
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-[#0e1017] border border-white/8 flex flex-col">
-                      <span className="text-[11px] text-outline">Hit Freq. / LDW Share</span>
-                      <span className="font-bold text-on-surface">
-                        {MONTE_CARLO_BENCHMARK.hitFrequencyPct}% · {MONTE_CARLO_BENCHMARK.ldwShareOfHitsPct}% LDW
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-[#0e1017] border border-white/8 flex flex-col">
-                      <span className="text-[11px] text-outline">Dry Spell Máximo</span>
-                      <span className="font-bold text-on-surface">
-                        {MONTE_CARLO_BENCHMARK.maxConsecutiveLosses} giros sem prêmio
-                      </span>
-                    </div>
+                  <div className="flex flex-col gap-1.5 text-[11px] font-space tabular-nums">
+                    {MONTE_CARLO_DECAY_STAGES.map((st) => (
+                      <div
+                        key={st.stage}
+                        className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 ${
+                          rtpPolicy?.effectiveStage === st.stage
+                            ? 'bg-secondary-container/12 border-secondary-container/40'
+                            : 'bg-[#0e1017] border-white/8'
+                        }`}
+                      >
+                        <span className="text-on-surface font-semibold truncate">{st.label}</span>
+                        <span className="text-secondary font-bold shrink-0">
+                          {st.theoreticalPct.toFixed(0)}% (real {st.actualPct.toFixed(2)}%) · σ={st.stdDev.toFixed(2)}x
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -853,8 +866,8 @@ export const AnalyticsAuditModal: React.FC<AnalyticsAuditModalProps> = ({
                             </button>
                             <span className="font-space text-[11px] text-outline tabular-nums">
                               · {new Date(entry.timestamp).toLocaleTimeString('pt-BR')} ·{' '}
-                              {entry.tier_label}
-                              {entry.dry_spell_boost_applied ? ' · Dry Spell Boost' : ''}
+                              {entry.tier_label} ({entry.multiplier?.toFixed(2) ?? '0.00'}x) · RTP{' '}
+                              {((entry.target_rtp || 0.96) * 100).toFixed(1)}% (E{entry.decay_stage || 1})
                               {entry.mystery_triggered
                                 ? ` · Carta Misteriosa ${entry.mystery_multiplier}x`
                                 : ''}

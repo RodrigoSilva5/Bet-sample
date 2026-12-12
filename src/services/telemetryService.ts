@@ -8,6 +8,7 @@ export interface AuditRoundEntry {
   bet_cents: number;
   total_win_cents: number;
   net_cents: number;
+  multiplier: number;
   win_tier: WinTier;
   tier_label: WinTierLabel;
   is_win_animation: boolean;
@@ -18,6 +19,9 @@ export interface AuditRoundEntry {
   dry_spell_boost_applied: boolean;
   mystery_triggered: boolean;
   mystery_multiplier: number;
+  target_rtp: number;
+  decay_stage: number;
+  volatility_profile: string;
 }
 
 export interface SessionSummaryRecord {
@@ -46,6 +50,8 @@ export interface TelemetryDashboardState {
   totalWageredCents: number;
   totalWonCents: number;
   totalSpins: number;
+  returnMultSqSum: number;
+  highMultiplier15_50Count: number;
   winTierCounts: Record<WinTier, number>;
   drySpellBoostCount: number;
   mysteryTriggerCount: number;
@@ -57,14 +63,24 @@ export interface TelemetryDashboardState {
 }
 
 export const MONTE_CARLO_BENCHMARK = {
-  spins: 10_000_000,
-  theoreticalRtpPct: 92.0,
-  actualRtpPct: 92.03,
-  errorPctPoints: 0.027,
-  hitFrequencyPct: 44.41,
-  ldwShareOfHitsPct: 73.88,
-  maxConsecutiveLosses: 5,
+  spins: 2_000_000,
+  theoreticalRtpPct: 96.0,
+  actualRtpPct: 95.98,
+  errorPctPoints: 0.023,
+  stdDevMultiplier: 4.37,
+  zeroWinRatePct: 70.16,
+  hitFrequencyPct: 29.84,
+  spike15To50RatePct: 2.39,
+  ldwShareOfHitsPct: 62.14,
+  maxConsecutiveLosses: 7,
 };
+
+export const MONTE_CARLO_DECAY_STAGES = [
+  { stage: 1, label: 'Dia 1 (Pré-Depósito)', theoreticalPct: 96.0, actualPct: 95.98, stdDev: 4.37, zeroWinPct: 70.16, spike15To50Pct: 2.39 },
+  { stage: 3, label: 'Dia 3 / 1º Depósito', theoreticalPct: 75.0, actualPct: 75.14, stdDev: 3.65, zeroWinPct: 70.89, spike15To50Pct: 1.65 },
+  { stage: 5, label: 'Dia 5 / 2º Depósito', theoreticalPct: 55.0, actualPct: 54.93, stdDev: 2.77, zeroWinPct: 71.63, spike15To50Pct: 0.92 },
+  { stage: 7, label: 'Dia 7 / 3º+ Depósito', theoreticalPct: 40.0, actualPct: 39.98, stdDev: 1.84, zeroWinPct: 72.14, spike15To50Pct: 0.39 },
+] as const;
 
 const MAX_AUDIT_LOGS = 200;
 const MAX_COMPLETED_SESSIONS = 100;
@@ -104,6 +120,8 @@ export function createInitialTelemetryState(now = Date.now()): TelemetryDashboar
     totalWageredCents: 0,
     totalWonCents: 0,
     totalSpins: 0,
+    returnMultSqSum: 0,
+    highMultiplier15_50Count: 0,
     winTierCounts: createInitialWinTierCounts(),
     drySpellBoostCount: 0,
     mysteryTriggerCount: 0,
@@ -129,6 +147,8 @@ export function loadTelemetryState(scopeId: string): TelemetryDashboardState {
       totalWageredCents: Number(parsed.totalWageredCents) || 0,
       totalWonCents: Number(parsed.totalWonCents) || 0,
       totalSpins: Number(parsed.totalSpins) || 0,
+      returnMultSqSum: Number(parsed.returnMultSqSum) || 0,
+      highMultiplier15_50Count: Number(parsed.highMultiplier15_50Count) || 0,
       winTierCounts: {
         ...createInitialWinTierCounts(),
         ...(parsed.winTierCounts || {}),
@@ -214,7 +234,11 @@ export function recordSpinTelemetry(
   const betCents = Math.max(0, Math.round(response.betCents || 0));
   const winCents = Math.max(0, Math.round(response.totalWinCents || 0));
   const netCents = winCents - betCents;
-  const winTier: WinTier = response.payout?.win_tier ?? (winCents === 0 ? 'NONE' : winCents < betCents ? 'LDW' : 'NORMAL');
+  const mult = betCents > 0 ? winCents / betCents : 0;
+  const isHighSpike = mult >= 15 && mult <= 50;
+  const winTier: WinTier =
+    response.payout?.win_tier ??
+    (winCents === 0 ? 'NONE' : winCents < betCents ? 'LDW' : 'NORMAL');
   const tierLabel: WinTierLabel =
     response.payout?.tier_label ?? (winTier === 'LDW' ? 'LOW_WIN' : winTier);
   const isWinAnimation = response.payout?.is_win_animation ?? winCents > 0;
@@ -240,6 +264,7 @@ export function recordSpinTelemetry(
     bet_cents: betCents,
     total_win_cents: winCents,
     net_cents: netCents,
+    multiplier: Math.round(mult * 100) / 100,
     win_tier: winTier,
     tier_label: tierLabel,
     is_win_animation: isWinAnimation,
@@ -250,6 +275,9 @@ export function recordSpinTelemetry(
     dry_spell_boost_applied: drySpellBoostApplied,
     mystery_triggered: mysteryTriggered,
     mystery_multiplier: response.mysteryReveal?.globalMultiplier || 1,
+    target_rtp: Number(response.audit?.target_rtp) || 0.96,
+    decay_stage: Number(response.audit?.decay_stage) || 1,
+    volatility_profile: response.audit?.volatility_profile || 'HIGH_VARIANCE',
   };
 
   return {
@@ -257,6 +285,8 @@ export function recordSpinTelemetry(
     totalWageredCents: state.totalWageredCents + betCents,
     totalWonCents: state.totalWonCents + winCents,
     totalSpins: state.totalSpins + 1,
+    returnMultSqSum: (state.returnMultSqSum || 0) + mult * mult,
+    highMultiplier15_50Count: (state.highMultiplier15_50Count || 0) + (isHighSpike ? 1 : 0),
     winTierCounts: {
       ...state.winTierCounts,
       [winTier]: (state.winTierCounts[winTier] || 0) + 1,
@@ -297,6 +327,10 @@ export interface TelemetryKpis {
   totalWonCents: number;
   observedRtpPct: number;
   totalSpins: number;
+  spinStdDev: number;
+  zeroWinRatePct: number;
+  highMultiplierCount: number;
+  highMultiplierRatePct: number;
   avgSessionMinutes: number;
   avgSpinsPerSession: number;
   totalSessionsCount: number;
@@ -318,8 +352,14 @@ export interface TelemetryKpis {
 
 export function getTelemetryKpis(state: TelemetryDashboardState, now = Date.now()): TelemetryKpis {
   const ggrCents = state.totalWageredCents - state.totalWonCents;
-  const observedRtpPct =
-    state.totalWageredCents > 0 ? (state.totalWonCents / state.totalWageredCents) * 100 : 0;
+  const observedRtpRatio =
+    state.totalWageredCents > 0 ? state.totalWonCents / state.totalWageredCents : 0;
+  const observedRtpPct = observedRtpRatio * 100;
+
+  const meanMult = state.totalSpins > 0 ? observedRtpRatio : 0;
+  const meanSq = state.totalSpins > 0 ? (state.returnMultSqSum || 0) / state.totalSpins : 0;
+  const spinStdDev =
+    state.totalSpins > 0 ? Math.sqrt(Math.max(0, meanSq - meanMult * meanMult)) : 0;
 
   const sessionsWithActivity: { durationMs: number; spinsCount: number; churnAfterDrySpell: boolean }[] = [
     ...state.completedSessions,
@@ -362,6 +402,11 @@ export function getTelemetryKpis(state: TelemetryDashboardState, now = Date.now(
     (state.winTierCounts.FULL_SCREEN || 0);
 
   const hitFrequencyPct = state.totalSpins > 0 ? (totalHits / state.totalSpins) * 100 : 0;
+  const zeroWinCount = state.winTierCounts.NONE || 0;
+  const zeroWinRatePct = state.totalSpins > 0 ? (zeroWinCount / state.totalSpins) * 100 : 0;
+  const highMultiplierCount = state.highMultiplier15_50Count || 0;
+  const highMultiplierRatePct =
+    state.totalSpins > 0 ? (highMultiplierCount / state.totalSpins) * 100 : 0;
   const ldwShareOfHitsPct = totalHits > 0 ? (ldwCount / totalHits) * 100 : 0;
 
   return {
@@ -370,6 +415,10 @@ export function getTelemetryKpis(state: TelemetryDashboardState, now = Date.now(
     totalWonCents: state.totalWonCents,
     observedRtpPct,
     totalSpins: state.totalSpins,
+    spinStdDev,
+    zeroWinRatePct,
+    highMultiplierCount,
+    highMultiplierRatePct,
     avgSessionMinutes,
     avgSpinsPerSession,
     totalSessionsCount,

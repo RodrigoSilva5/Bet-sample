@@ -113,6 +113,12 @@
   status = 200
   force = true
 
+[[redirects]]
+  from = "/api/tracking/event"
+  to = "/.netlify/functions/tracking-event"
+  status = 200
+  force = true
+
 # Redirecionamento SPA: Permite que qualquer rota do app seja processada pelo index.html sem erro 404
 [[redirects]]
   from = "/*"

@@ -19,6 +19,7 @@ import {
   handleTestAccountSetup,
   handleTestAccountStatus,
 } from './server/testAccountAuth.ts';
+import { handleSheetsTrackingEvent } from './server/sheetsTracking.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -95,6 +96,8 @@ async function startServer() {
       rolloverTargetCents: req.body?.rolloverTargetCents,
       rolloverCurrentCents: req.body?.rolloverCurrentCents,
       hasFirstDeposit: req.body?.hasFirstDeposit,
+      daysElapsed: req.body?.daysElapsed,
+      depositCount: req.body?.depositCount,
     });
     res.status(result.status).json(result.body);
   };
@@ -116,11 +119,13 @@ async function startServer() {
   // Authoritative slot spin endpoint
   app.post('/api/slots/fortune-tiger/spin', fortuneTigerSpinRoute);
 
-  // Authoritative Aero crash round endpoint (mirrors pre/post-first-deposit RTP)
+  // Authoritative Aero crash round endpoint (high variance + linear RTP decay 96% -> 40%)
   app.post('/api/crash/aero/round', (req, res) => {
     const result = handleAeroCrashRound({
       userId: req.body?.userId,
       hasFirstDeposit: req.body?.hasFirstDeposit,
+      daysElapsed: req.body?.daysElapsed,
+      depositCount: req.body?.depositCount,
     });
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   });
@@ -182,6 +187,12 @@ async function startServer() {
 
   app.get('/api/auth/test-account/session', (req, res) => {
     const result = handleTestAccountSessionCheck(req.headers.authorization);
+    res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+  });
+
+  // Server-side Google Sheets telemetry relay (URL & secret kept in server process.env only)
+  app.post('/api/tracking/event', async (req, res) => {
+    const result = await handleSheetsTrackingEvent(req.body ?? {});
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   });
 

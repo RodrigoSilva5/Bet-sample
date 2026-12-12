@@ -11,6 +11,7 @@ import {
 
 interface WalletViewProps {
   isAuthenticated: boolean;
+  isTestAccount?: boolean;
   player: PlayerState;
   transactions: LedgerTransaction[];
   onOpenAuth: (mode: 'login' | 'register') => void;
@@ -25,6 +26,7 @@ interface WalletViewProps {
 
 export const WalletView: React.FC<WalletViewProps> = ({
   isAuthenticated,
+  isTestAccount = false,
   player,
   transactions,
   onOpenAuth,
@@ -43,6 +45,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [isWithdrawing, setIsWithdrawing] = useState<boolean>(false);
   const [withdrawSuccess, setWithdrawSuccess] = useState<boolean>(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [approvedWithdrawReceipt, setApprovedWithdrawReceipt] = useState<{
+    amountCents: number;
+    pixKey: string;
+    protocol: string;
+  } | null>(null);
 
   const rolloverTarget = player.rolloverTargetCents || 0;
   const rolloverWagered = player.rolloverWageredCents || 0;
@@ -73,6 +80,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     setWithdrawError(null);
     setWithdrawSuccess(false);
+    setApprovedWithdrawReceipt(null);
     if (player.realBalanceCents >= 2000) {
       setWithdrawAmount((Math.min(player.realBalanceCents, 5000) / 100).toFixed(2).replace('.', ','));
     }
@@ -112,12 +120,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setTimeout(() => {
       sound.playCashout();
       setIsWithdrawing(false);
-      setWithdrawSuccess(true);
       onRequestWithdrawal(cents);
-      setTimeout(() => {
-        setWithdrawSuccess(false);
-        setWithdrawModalOpen(false);
-      }, 1500);
+      if (isTestAccount) {
+        setApprovedWithdrawReceipt({
+          amountCents: cents,
+          pixKey: player.pixKey || player.cpfMasked,
+          protocol: `PIX-${Date.now().toString(36).toUpperCase()}`,
+        });
+      } else {
+        setWithdrawSuccess(true);
+        setTimeout(() => {
+          setWithdrawSuccess(false);
+          setWithdrawModalOpen(false);
+        }, 1500);
+      }
     }, 900);
   };
 
@@ -169,120 +185,179 @@ export const WalletView: React.FC<WalletViewProps> = ({
             type="button"
             onClick={() => {
               sound.playClick();
+              setApprovedWithdrawReceipt(null);
               setWithdrawModalOpen(false);
             }}
             aria-label="Fechar aviso de saque"
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
 
-          <div className="flex items-start gap-3 pr-8">
+          <div className="flex items-start gap-3 pr-10">
             <div
               className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
-                canWithdrawNow
+                approvedWithdrawReceipt || canWithdrawNow
                   ? 'bg-secondary-container/20 border-secondary-container/50 text-secondary'
                   : 'bg-primary-container/15 border-primary-container/40 text-primary'
               }`}
             >
               <span className="material-symbols-outlined text-[24px]">
-                {canWithdrawNow ? 'verified' : 'lock_clock'}
+                {approvedWithdrawReceipt
+                  ? 'schedule_send'
+                  : canWithdrawNow
+                    ? 'verified'
+                    : 'lock_clock'}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-space text-[11px] font-bold uppercase tracking-wider text-secondary">
-                {canWithdrawNow
-                  ? 'Saque Liberado'
-                  : isFirstAttemptNotice
-                    ? 'Aviso na 1ª Tentativa de Saque'
-                    : 'Regras para Saque do Bônus'}
+                {approvedWithdrawReceipt
+                  ? 'Solicitação Aprovada'
+                  : canWithdrawNow
+                    ? 'Saque Liberado'
+                    : isFirstAttemptNotice
+                      ? 'Aviso na 1ª Tentativa de Saque'
+                      : 'Regras para Saque do Bônus'}
               </span>
               <h3 id="withdraw-gate-title" className="font-sora text-[18px] font-extrabold text-on-surface leading-tight">
-                {canWithdrawNow
-                  ? 'Solicitar Saque PIX'
-                  : 'Como liberar o saque do seu bônus'}
+                {approvedWithdrawReceipt
+                  ? 'Saque PIX Aprovado!'
+                  : canWithdrawNow
+                    ? 'Solicitar Saque PIX'
+                    : 'Como liberar o saque do seu bônus'}
               </h3>
             </div>
           </div>
 
-          {!canWithdrawNow && (
-            <div className="p-3.5 rounded-2xl bg-secondary-container/10 border border-secondary-container/35 flex flex-col gap-1.5">
-              <span className="font-space text-[12px] font-bold text-on-surface flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-secondary">info</span>
-                Regra cumulativa de desbloqueio:
-              </span>
-              <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
-                Para sacar o saldo de bônus convertido em dinheiro real, é obrigatório{' '}
-                <strong className="text-on-surface">completar 100% do rollover</strong> e{' '}
-                <strong className="text-on-surface">
-                  jogar em {REQUIRED_DAYS_FOR_WITHDRAWAL} dias de calendário diferentes
-                </strong>{' '}
-                (contagem real diária).
-              </p>
-            </div>
-          )}
+          {approvedWithdrawReceipt ? (
+            <div className="flex flex-col gap-4">
+              <div className="p-4 rounded-2xl bg-secondary-container/10 border border-secondary-container/40 flex flex-col gap-2">
+                <p className="font-space text-[13px] text-on-surface leading-relaxed">
+                  Seu saque de{' '}
+                  <strong className="font-sora text-secondary tabular-nums">
+                    {formatBRL(approvedWithdrawReceipt.amountCents)}
+                  </strong>{' '}
+                  foi aprovado e está na fila de transferência. Aguarde até{' '}
+                  <strong className="text-on-surface">30 minutos</strong> para a compensação na sua chave PIX.
+                </p>
 
-          {/* Dual real-time progress trackers */}
-          <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/70">
-            {/* Requirement 1: 7 Distinct Calendar Days */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between text-[12px] font-space">
-                <span className="font-semibold text-on-surface flex items-center gap-1.5">
-                  <span
-                    className={`material-symbols-outlined text-[16px] ${
-                      daysDone ? 'text-secondary' : 'text-primary'
-                    }`}
-                  >
-                    {daysDone ? 'check_circle' : 'calendar_month'}
+                <div className="pt-2.5 mt-1 border-t border-outline-variant/50 flex flex-col gap-1.5 text-[12px] font-space">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-on-surface-variant">Chave PIX</span>
+                    <span className="font-semibold text-on-surface truncate">
+                      {approvedWithdrawReceipt.pixKey}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-on-surface-variant">Prazo estimado</span>
+                    <span className="font-semibold text-secondary">Até 30 minutos</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-on-surface-variant">Status no extrato</span>
+                    <span className="font-semibold text-on-surface">Pendente de transferência</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-on-surface-variant">Protocolo</span>
+                    <span className="font-semibold text-outline tabular-nums">
+                      {approvedWithdrawReceipt.protocol}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setApprovedWithdrawReceipt(null);
+                  setWithdrawModalOpen(false);
+                }}
+                className="w-full h-12 rounded-xl bg-secondary-container hover:bg-secondary text-on-secondary font-space text-[13px] font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
+              >
+                Entendi, Fechar
+              </button>
+            </div>
+          ) : (
+            <>
+              {!canWithdrawNow && (
+                <div className="p-3.5 rounded-2xl bg-secondary-container/10 border border-secondary-container/35 flex flex-col gap-1.5">
+                  <span className="font-space text-[12px] font-bold text-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-secondary">info</span>
+                    Regra cumulativa de desbloqueio:
                   </span>
-                  Dias diferentes jogados
-                </span>
-                <span className="font-bold text-secondary tabular-nums">
-                  {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
-                  style={{ width: `${daysPct}%` }}
-                />
-              </div>
-            </div>
+                  <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
+                    Para sacar o saldo de bônus convertido em dinheiro real, é obrigatório{' '}
+                    <strong className="text-on-surface">completar 100% do rollover</strong> e{' '}
+                    <strong className="text-on-surface">
+                      jogar em {REQUIRED_DAYS_FOR_WITHDRAWAL} dias de calendário diferentes
+                    </strong>{' '}
+                    (contagem real diária).
+                  </p>
+                </div>
+              )}
 
-            {/* Requirement 2: 100% Rollover */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
-                <span className="font-semibold text-on-surface flex items-center gap-1.5">
-                  <span
-                    className={`material-symbols-outlined text-[16px] ${
-                      rolloverDone ? 'text-secondary' : 'text-primary'
-                    }`}
-                  >
-                    {rolloverDone ? 'check_circle' : 'bolt'}
+              {/* Dual real-time progress trackers */}
+              <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/70">
+                {/* Requirement 1: 7 Distinct Calendar Days */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[12px] font-space">
+                    <span className="font-semibold text-on-surface flex items-center gap-1.5">
+                      <span
+                        className={`material-symbols-outlined text-[16px] ${
+                          daysDone ? 'text-secondary' : 'text-primary'
+                        }`}
+                      >
+                        {daysDone ? 'check_circle' : 'calendar_month'}
+                      </span>
+                      Dias diferentes jogados
+                    </span>
+                    <span className="font-bold text-secondary tabular-nums">
+                      {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+                      style={{ width: `${daysPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Requirement 2: 100% Rollover */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
+                    <span className="font-semibold text-on-surface flex items-center gap-1.5">
+                      <span
+                        className={`material-symbols-outlined text-[16px] ${
+                          rolloverDone ? 'text-secondary' : 'text-primary'
+                        }`}
+                      >
+                        {rolloverDone ? 'check_circle' : 'bolt'}
+                      </span>
+                      Rollover do bônus (100%)
+                    </span>
+                    <span className="font-bold text-secondary tabular-nums">
+                      {rolloverTarget > 0
+                        ? isAuthenticated
+                          ? `${rolloverPct}% (${formatBRL(rolloverWagered)} / ${formatBRL(rolloverTarget)})`
+                          : `${rolloverPct}% concluído`
+                        : '100%'}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+                      style={{ width: `${rolloverPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-space text-outline">
+                    Contribuição por jogo: 100% no Fortune Tiger e Aviator · 0% nos demais jogos.
                   </span>
-                  Rollover do bônus (100%)
-                </span>
-                <span className="font-bold text-secondary tabular-nums">
-                  {rolloverTarget > 0
-                    ? isAuthenticated
-                      ? `${rolloverPct}% (${formatBRL(rolloverWagered)} / ${formatBRL(rolloverTarget)})`
-                      : `${rolloverPct}% concluído`
-                    : '100%'}
-                </span>
+                </div>
               </div>
-              <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
-                  style={{ width: `${rolloverPct}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-space text-outline">
-                Contribuição por jogo: 100% no Fortune Tiger e Aviator · 0% nos demais jogos.
-              </span>
-            </div>
-          </div>
 
-          {canWithdrawNow ? (
+              {canWithdrawNow ? (
             <form onSubmit={handleWithdrawSubmit} className="flex flex-col gap-3">
               <div className="flex items-center justify-between text-[12px] font-space">
                 <span className="text-on-surface-variant">
@@ -414,6 +489,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </button>
               </div>
             </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -780,6 +857,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         })}
                         {' · '}
                         Saldo: {formatBRL(tx.balanceAfterCents)}
+                        {tx.type === 'withdrawal' && tx.status === 'pending' && (
+                          <span className="text-secondary font-semibold">
+                            {' · Pendente (até 30 min)'}
+                          </span>
+                        )}
                       </span>
                     </div>
                   </div>

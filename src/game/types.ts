@@ -68,6 +68,8 @@ export interface SpinContextSnapshot {
   withdrawableBalanceCents: number;
   lockedBalanceCents: number;
   hasFirstDeposit?: boolean;
+  daysElapsed?: number;
+  depositCount?: number;
 }
 
 export interface SpinApiResponse {
@@ -121,6 +123,10 @@ export interface SpinApiResponse {
     round_id: string;
     seed_hash: string;
     target_rtp: number;
+    decay_stage?: number;
+    days_elapsed?: number;
+    deposit_count?: number;
+    volatility_profile?: string;
     timestamp: number;
   };
   error?: string;

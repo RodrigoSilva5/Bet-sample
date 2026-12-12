@@ -2,6 +2,7 @@
  * Provably Fair cryptographic module and game math formulas.
  * Implements strict integer math, BigInt combinatorics, and SHA-256 hashing.
  */
+import { resolveDynamicRtpPolicy, RtpDecayInput } from '../../server/rtpPolicy';
 
 const BPS = 10_000n;
 
@@ -119,23 +120,33 @@ export function diceMultiplierBps(direction: DiceDirection, threshold: number, h
 }
 
 // ================= CRASH MATH ================= //
-export const AERO_TARGET_RTP = 0.92;
-export const AERO_POST_FIRST_DEPOSIT_RTP = 0.85;
+export const AERO_TARGET_RTP = 0.96;
+export const AERO_POST_FIRST_DEPOSIT_RTP = 0.75;
+
+const AERO_HV_ALPHA = 0.72;
+const AERO_HV_PIVOT = 15.0;
+const AERO_HV_BETA = Math.log(AERO_HV_ALPHA * AERO_HV_PIVOT) / Math.log(AERO_HV_PIVOT);
 
 /**
- * Calculates a crash point for a given round matching the Fortune Tiger RTP policy:
- * - Before 1st deposit: 92% RTP (8% instant 1.00x crash rate)
- * - After 1st deposit:  85% RTP (15% instant 1.00x crash rate)
+ * Fallback Crash multiplier generator mirroring server moderate-high variance + linear RTP decay (96% -> 40%):
+ * - Reduced instant crashes (~30.9% at 96% -> ~71.2% at 40%) + sporadic 15x-50x runs.
  */
-export function generateCrashPoint(hasFirstDeposit: boolean = false): number {
-  const targetRtp = hasFirstDeposit ? AERO_POST_FIRST_DEPOSIT_RTP : AERO_TARGET_RTP;
+export function generateCrashPoint(input: boolean | RtpDecayInput = false): number {
+  const { targetRtp } =
+    typeof input === 'boolean'
+      ? resolveDynamicRtpPolicy({ hasFirstDeposit: input })
+      : resolveDynamicRtpPolicy(input);
   const rand = Math.random();
-  const instantCrashThreshold = Math.round((1 - targetRtp) * 10000) / 10000;
+  const survivalTop = AERO_HV_ALPHA * targetRtp;
+  const instantCrashThreshold = Math.round((1 - survivalTop) * 10000) / 10000;
   if (rand < instantCrashThreshold) {
     return 1.0;
   }
-  const mult = targetRtp / (1 - rand);
-  return Math.max(1.01, Math.min(150.0, Math.floor(mult * 100) / 100));
+  const v = Math.max(1e-12, 1 - rand);
+  const pivotSurvival = targetRtp / AERO_HV_PIVOT;
+  const mult =
+    v > pivotSurvival ? Math.pow(survivalTop / v, 1 / AERO_HV_BETA) : targetRtp / v;
+  return Math.max(1.01, Math.min(150.0, Math.floor((mult + 1e-9) * 100) / 100));
 }
 
 // ================= 3x3 SLOT MATH (GUIA TÉCNICO SEÇÃO 9) ================= //
