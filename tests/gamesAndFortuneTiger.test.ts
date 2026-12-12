@@ -425,13 +425,23 @@ test('Aero Crash mirrors High Variance + linear RTP decay (96% -> 75% -> 55% -> 
   assert.equal(resolveAeroTargetRtp({ daysElapsed: 5, depositCount: 0 }), 0.55);
   assert.equal(resolveAeroTargetRtp({ daysElapsed: 7, depositCount: 0 }), 0.40);
 
-  // Instant 1.00x crash rate reduced (~30.88% at 96%, 46.0% at 75%, 71.2% at 40%)
-  assert.equal(generateAeroCrashPoint(false, 0.30), 1.0);
-  assert.ok(generateAeroCrashPoint(false, 0.32) >= 1.01);
-  assert.equal(generateAeroCrashPoint(true, 0.45), 1.0);
-  assert.ok(generateAeroCrashPoint(true, 0.47) >= 1.01);
-  assert.equal(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.71), 1.0);
-  assert.ok(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.72) >= 1.01);
+  // Near-zero 1.00x crash rate (1% across all stages)
+  assert.equal(generateAeroCrashPoint(false, 0.005), 1.0);
+  assert.ok(generateAeroCrashPoint(false, 0.02) >= 1.02);
+  assert.equal(generateAeroCrashPoint(true, 0.005), 1.0);
+  assert.ok(generateAeroCrashPoint(true, 0.02) >= 1.02);
+  assert.equal(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.005), 1.0);
+  assert.ok(generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }, 0.02) >= 1.02);
+
+  // Statistical verification: 1.00x stays around 1% (<= 2%) over 5,000 rounds even at Stage 7
+  let instantCountStage1 = 0;
+  let instantCountStage7 = 0;
+  for (let i = 0; i < 5000; i++) {
+    if (generateAeroCrashPoint(false) === 1.0) instantCountStage1++;
+    if (generateAeroCrashPoint({ daysElapsed: 7, depositCount: 0 }) === 1.0) instantCountStage7++;
+  }
+  assert.ok(instantCountStage1 <= 100, `Expected <= 2% 1.00x at Stage 1, got ${instantCountStage1}/5000`);
+  assert.ok(instantCountStage7 <= 100, `Expected <= 2% 1.00x at Stage 7, got ${instantCountStage7}/5000`);
 
   // High-tail survival hits 15x-50x zone cleanly (e.g., 1 - 0.96/25 = 0.9616 -> 25.00x)
   assert.equal(generateAeroCrashPoint(false, 1 - 0.96 / 25), 25.0);

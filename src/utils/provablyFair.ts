@@ -123,13 +123,12 @@ export function diceMultiplierBps(direction: DiceDirection, threshold: number, h
 export const AERO_TARGET_RTP = 0.96;
 export const AERO_POST_FIRST_DEPOSIT_RTP = 0.75;
 
-const AERO_HV_ALPHA = 0.72;
-const AERO_HV_PIVOT = 15.0;
-const AERO_HV_BETA = Math.log(AERO_HV_ALPHA * AERO_HV_PIVOT) / Math.log(AERO_HV_PIVOT);
+const AERO_INSTANT_CRASH_PROB = 0.01;
+const AERO_TAKEOFF_PIVOT = 1.5;
 
 /**
- * Fallback Crash multiplier generator mirroring server moderate-high variance + linear RTP decay (96% -> 40%):
- * - Reduced instant crashes (~30.9% at 96% -> ~71.2% at 40%) + sporadic 15x-50x runs.
+ * Fallback Crash multiplier generator mirroring server curve + linear RTP decay (96% -> 40%):
+ * - Near-zero instant crashes at 1.00x (1.0%) + smooth takeoff [1.02x, 1.49x] + 15x-50x tail.
  */
 export function generateCrashPoint(input: boolean | RtpDecayInput = false): number {
   const { targetRtp } =
@@ -137,16 +136,20 @@ export function generateCrashPoint(input: boolean | RtpDecayInput = false): numb
       ? resolveDynamicRtpPolicy({ hasFirstDeposit: input })
       : resolveDynamicRtpPolicy(input);
   const rand = Math.random();
-  const survivalTop = AERO_HV_ALPHA * targetRtp;
-  const instantCrashThreshold = Math.round((1 - survivalTop) * 10000) / 10000;
-  if (rand < instantCrashThreshold) {
+  if (rand < AERO_INSTANT_CRASH_PROB) {
     return 1.0;
   }
+  const survivalAtPivot = targetRtp / AERO_TAKEOFF_PIVOT;
+  const earlyCutoff = 1 - survivalAtPivot;
+  if (rand < earlyCutoff) {
+    const span = Math.max(1e-6, earlyCutoff - AERO_INSTANT_CRASH_PROB);
+    const u = Math.min(0.999999, Math.max(0, (rand - AERO_INSTANT_CRASH_PROB) / span));
+    const earlyMult = 1.02 + Math.pow(u, 1.15) * 0.47;
+    return Math.max(1.02, Math.min(1.49, Math.floor((earlyMult + 1e-9) * 100) / 100));
+  }
   const v = Math.max(1e-12, 1 - rand);
-  const pivotSurvival = targetRtp / AERO_HV_PIVOT;
-  const mult =
-    v > pivotSurvival ? Math.pow(survivalTop / v, 1 / AERO_HV_BETA) : targetRtp / v;
-  return Math.max(1.01, Math.min(150.0, Math.floor((mult + 1e-9) * 100) / 100));
+  const mult = targetRtp / v;
+  return Math.max(AERO_TAKEOFF_PIVOT, Math.min(150.0, Math.floor((mult + 1e-9) * 100) / 100));
 }
 
 // ================= 3x3 SLOT MATH (GUIA TÉCNICO SEÇÃO 9) ================= //
