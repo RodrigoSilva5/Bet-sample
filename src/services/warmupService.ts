@@ -77,9 +77,42 @@ export const WARMUP_7_DAYS: WarmupDayMission[] = [
 ];
 
 export const REQUIRED_DAYS_FOR_WITHDRAWAL = 7;
+export const BONUS_WAGERING_MULTIPLIER = 3;
+export const GUEST_ENTRY_BONUS_CENTS = 5000; // R$ 50,00 automático via link especial
+export const GUEST_FLASH_FIRST_BET_BONUS_CENTS = 1000; // +R$ 10,00 na Missão Relâmpago da 1ª jogada
+export const GUEST_ROUNDS_PROMPT_THRESHOLD = 3; // Convite de cadastro após 3 rodadas de visitante
+export const REGISTRATION_BONUS_CENTS = 10000; // +R$ 100,00 após concluir o cadastro
+export const DEFAULT_PLAY_BET_REF_CENTS = 500; // Referência R$ 5,00 por jogada para exibição simples
+
+export function getRemainingWageringSummary(
+  player: PlayerState,
+  referenceBetCents: number = DEFAULT_PLAY_BET_REF_CENTS
+): {
+  targetCents: number;
+  wageredCents: number;
+  remainingCents: number;
+  remainingPlays: number;
+  pct: number;
+  isComplete: boolean;
+} {
+  const targetCents = Math.max(0, player.rolloverTargetCents || 0);
+  const wageredCents = Math.max(0, player.rolloverWageredCents || 0);
+  const remainingCents = Math.max(0, targetCents - wageredCents);
+  const betRef = Math.max(100, referenceBetCents);
+  const remainingPlays = remainingCents > 0 ? Math.max(1, Math.ceil(remainingCents / betRef)) : 0;
+  const pct = targetCents > 0 ? Math.min(100, Math.round((wageredCents / targetCents) * 100)) : 100;
+  return {
+    targetCents,
+    wageredCents,
+    remainingCents,
+    remainingPlays,
+    pct,
+    isComplete: targetCents === 0 || wageredCents >= targetCents,
+  };
+}
 
 /**
- * Contribuição por jogo no motor de rollover:
+ * Contribuição por jogo no motor de liberação de saque:
  * Fortune Tiger e Aviator contribuem com 100% (1.0) do valor apostado.
  * Demais jogos contribuem 0% (0.0) para o cumprimento da trava de liquidez.
  */
@@ -145,41 +178,9 @@ export function createInitialWarmupStreak(): WarmupStreakState {
     todayWageredCents: 0,
     rolloverDiscountPct: 0,
     firstWinCelebrated: false,
-  };
-}
-
-export function createCompletedTestWarmupStreak(nowMs: number = Date.now()): WarmupStreakState {
-  const playedDates: string[] = [];
-  for (let offset = REQUIRED_DAYS_FOR_WITHDRAWAL - 1; offset >= 0; offset--) {
-    const dayDate = new Date(nowMs - offset * 24 * 60 * 60 * 1000);
-    playedDates.push(getLocalDateKey(dayDate));
-  }
-  const today = playedDates[playedDates.length - 1];
-  return {
-    currentDay: REQUIRED_DAYS_FOR_WITHDRAWAL,
-    lastCompletedDate: today,
-    playedDates,
-    claimedDays: [1, 2, 3, 4, 5, 6, 7],
-    todayRoundsCount: 10,
-    todayWageredCents: 5000,
-    rolloverDiscountPct: 90,
-    firstWinCelebrated: true,
-  };
-}
-
-export function ensureTestAccountPlayerState(
-  player: PlayerState,
-  nowMs: number = Date.now()
-): PlayerState {
-  const completedStreak = createCompletedTestWarmupStreak(nowMs);
-  return {
-    ...player,
-    kycApproved: true,
-    firstDepositClaimed: true,
-    rolloverWageredCents: 0,
-    rolloverTargetCents: 0,
-    isGuestDemo: false,
-    warmupStreak: completedStreak,
+    flashFirstBetRewarded: false,
+    guestRoundsPlayed: 0,
+    threeRoundsPromptShown: false,
   };
 }
 
@@ -314,8 +315,8 @@ export function claimCurrentMissionDay(player: PlayerState): {
       convertedToReal = true;
     }
   } else if (!player.firstDepositClaimed) {
-    // Keep bonus rollover proportional so new bonus reward has transparent 5x rollover
-    nextRolloverTarget += mission.bonusRewardCents * 5;
+    // Keep bonus wagering target proportional so new bonus reward uses 3x multiplier
+    nextRolloverTarget += mission.bonusRewardCents * BONUS_WAGERING_MULTIPLIER;
   }
 
   const nextStreak: WarmupStreakState = {
@@ -338,5 +339,59 @@ export function claimCurrentMissionDay(player: PlayerState): {
     mission,
     convertedToReal,
     rolloverReducedCents,
+  };
+}
+
+export function processGuestBetConversion(
+  player: PlayerState,
+  isAuthenticated: boolean
+): {
+  updatedPlayer: PlayerState;
+  flashRewardedCents: number;
+  shouldPromptThreeRounds: boolean;
+} {
+  if (isAuthenticated) {
+    return {
+      updatedPlayer: player,
+      flashRewardedCents: 0,
+      shouldPromptThreeRounds: false,
+    };
+  }
+
+  const s = normalizeStreakForToday(player.warmupStreak);
+  const nextRounds = (s.guestRoundsPlayed || 0) + 1;
+
+  let flashRewardedCents = 0;
+  let nextBonus = player.bonusBalanceCents;
+  let nextRolloverTarget = player.rolloverTargetCents || 0;
+  let nextFlashRewarded = Boolean(s.flashFirstBetRewarded);
+
+  if (!nextFlashRewarded) {
+    flashRewardedCents = GUEST_FLASH_FIRST_BET_BONUS_CENTS;
+    nextBonus += flashRewardedCents;
+    nextRolloverTarget += flashRewardedCents * BONUS_WAGERING_MULTIPLIER;
+    nextFlashRewarded = true;
+  }
+
+  const alreadyShown = Boolean(s.threeRoundsPromptShown);
+  const shouldPromptThreeRounds = !alreadyShown && nextRounds >= GUEST_ROUNDS_PROMPT_THRESHOLD;
+  const nextThreeRoundsPromptShown = alreadyShown || shouldPromptThreeRounds;
+
+  const nextStreak: WarmupStreakState = {
+    ...s,
+    flashFirstBetRewarded: nextFlashRewarded,
+    guestRoundsPlayed: nextRounds,
+    threeRoundsPromptShown: nextThreeRoundsPromptShown,
+  };
+
+  return {
+    updatedPlayer: {
+      ...player,
+      bonusBalanceCents: nextBonus,
+      rolloverTargetCents: nextRolloverTarget,
+      warmupStreak: nextStreak,
+    },
+    flashRewardedCents,
+    shouldPromptThreeRounds,
   };
 }

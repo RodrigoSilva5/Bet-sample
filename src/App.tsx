@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  ActiveTab,
-  GameId,
-  LedgerTransaction,
-  PlayerState,
-  TEST_ACCOUNT_USER_ID,
-  UserAccount,
-} from './types/casino';
+import { ActiveTab, GameId, PlayerState, LedgerTransaction, UserAccount } from './types/casino';
 import { Header } from './components/Header';
 import { BottomNav, BottomNavKey } from './components/BottomNav';
 import { HomeLobby } from './components/HomeLobby';
@@ -19,30 +12,39 @@ import { PWAInstallModal } from './components/PWAInstallModal';
 import { AuthModal } from './components/AuthModal';
 import { ProfileModal } from './components/ProfileModal';
 import { WelcomeWinModal } from './components/WelcomeWinModal';
+import { SpecialLinkWelcomeModal } from './components/SpecialLinkWelcomeModal';
+import { GuestConversionModal } from './components/GuestConversionModal';
 import { AnalyticsAuditModal } from './components/AnalyticsAuditModal';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { formatBRL } from './utils/provablyFair';
+import { computeDaysElapsedFromTimestamps, resolveDynamicRtpState } from './utils/rtpPolicy';
 import { sound } from './utils/audio';
 import { checkPixStatus } from './services/panteraPay';
 import { SpinApiResponse, SpinContextSnapshot } from './game/types';
 import {
   getCurrentAccount,
   getGuestTrialState,
+  hasSeenSpecialLinkWelcome,
   logoutAccount,
+  markSpecialLinkWelcomeSeen,
   saveGuestTrialState,
   saveUserPlayerAndTransactions,
   updateAccountPayerDetails,
 } from './services/authStorage';
 import {
+  BONUS_WAGERING_MULTIPLIER,
   claimCurrentMissionDay,
   getDistinctDaysPlayed,
   getGameRolloverContributionCents,
   getMissionProgress,
-  isBonusWithdrawalUnlocked,
+  GUEST_ENTRY_BONUS_CENTS,
+  processGuestBetConversion,
   recordBetInStreak,
+  REGISTRATION_BONUS_CENTS,
   REQUIRED_DAYS_FOR_WITHDRAWAL,
 } from './services/warmupService';
+import { getOrInitSpecialOfferExpiresAt } from './services/guestConversion';
 import {
   computeSpinVelocityPerMin,
   createInitialTelemetryState,
@@ -54,15 +56,6 @@ import {
   saveTelemetryState,
   TelemetryDashboardState,
 } from './services/telemetryService';
-import {
-  computeDaysElapsedFromTimestamps,
-  resolveDynamicRtpPolicy,
-} from '../server/rtpPolicy';
-import {
-  buildTrackingIdentity,
-  getUtmSummary,
-  trackSheetEvent,
-} from './services/sheetsTrackingClient';
 
 interface PendingPixDeposit {
   transactionId: string;
@@ -121,82 +114,8 @@ export default function App() {
 
   const isAuthenticated = Boolean(currentAccount);
   const storageScopeId = currentAccount?.id || 'guest';
-  const currentAccountRef = useRef<UserAccount | null>(currentAccount);
-  currentAccountRef.current = currentAccount;
   const playerRef = useRef<PlayerState>(player);
   playerRef.current = player;
-
-  const pendingSheetBetsRef = useRef<
-    Map<
-      string,
-      Array<{
-        game: string;
-        betCents: number;
-        timestamp: number;
-        totalBetsCount: number;
-        totalWageredCents: number;
-        timeoutId: number;
-      }>
-    >
-  >(new Map());
-
-  const flushOldestPendingBet = useCallback((game: string, winCents: number) => {
-    const queue = pendingSheetBetsRef.current.get(game);
-    if (!queue || queue.length === 0) return;
-    const item = queue.shift()!;
-    window.clearTimeout(item.timeoutId);
-    if (queue.length === 0) {
-      pendingSheetBetsRef.current.delete(game);
-    }
-    const p = playerRef.current;
-    const mult =
-      winCents > 0 && item.betCents > 0 ? `${(winCents / item.betCents).toFixed(2)}x` : '';
-    trackSheetEvent({
-      type: 'bet',
-      ...buildTrackingIdentity(currentAccountRef.current, p),
-      game: item.game,
-      betCents: item.betCents,
-      winCents,
-      multiplier: mult,
-      totalBetsCount: item.totalBetsCount,
-      totalWageredCents: item.totalWageredCents,
-      realBalanceCents: p.realBalanceCents,
-      bonusBalanceCents: p.bonusBalanceCents,
-      timestamp: item.timestamp,
-    });
-  }, []);
-
-  const flushAllPendingBetsAsZero = useCallback(() => {
-    const games = Array.from(pendingSheetBetsRef.current.keys());
-    for (const game of games) {
-      while ((pendingSheetBetsRef.current.get(game)?.length || 0) > 0) {
-        flushOldestPendingBet(game, 0);
-      }
-    }
-  }, [flushOldestPendingBet]);
-
-  const completedDepositsInLedger = transactions.filter(
-    (t) => t.type === 'deposit' && t.status === 'completed'
-  ).length;
-  const depositCount = Math.max(
-    player.depositCount || 0,
-    completedDepositsInLedger,
-    player.firstDepositClaimed ? 1 : 0
-  );
-  const daysElapsed = computeDaysElapsedFromTimestamps(
-    currentAccount?.createdAt ?? player.firstActivityAt,
-    getDistinctDaysPlayed(player.warmupStreak)
-  );
-  const activeRtpPolicy = resolveDynamicRtpPolicy({
-    userId: currentAccount?.id,
-    daysElapsed,
-    depositCount,
-    hasFirstDeposit: Boolean(player.firstDepositClaimed),
-  });
-  const daysElapsedRef = useRef<number>(daysElapsed);
-  daysElapsedRef.current = daysElapsed;
-  const depositCountRef = useRef<number>(depositCount);
-  depositCountRef.current = depositCount;
 
   const [pendingPixDeposits, setPendingPixDeposits] = useState<PendingPixDeposit[]>(() =>
     readPendingPixDeposits(getCurrentAccount()?.id || 'guest')
@@ -231,13 +150,12 @@ export default function App() {
     const handleBeforeUnload = () => {
       const finalized = finalizeActiveSessionIfNeeded(telemetryRef.current, true);
       saveTelemetryState(storageScopeId, finalized);
-      flushAllPendingBetsAsZero();
     };
     window.addEventListener('pagehide', handleBeforeUnload);
     return () => {
       window.removeEventListener('pagehide', handleBeforeUnload);
     };
-  }, [storageScopeId, flushAllPendingBetsAsZero]);
+  }, [storageScopeId]);
 
   useEffect(() => {
     writePendingPixDeposits(storageScopeId, pendingPixDeposits);
@@ -307,6 +225,58 @@ export default function App() {
     open: boolean;
     lastWinCents: number;
   }>({ open: false, lastWinCents: 0 });
+  const [guestConversionModal, setGuestConversionModal] = useState<{
+    open: boolean;
+    mode: 'three_rounds' | 'zero_balance';
+  }>({ open: false, mode: 'three_rounds' });
+  const [specialLinkModalOpen, setSpecialLinkModalOpen] = useState<boolean>(false);
+  const [offerExpiresAtMs] = useState<number>(() => getOrInitSpecialOfferExpiresAt());
+  const [balanceHighlight, setBalanceHighlight] = useState<{
+    amountCents: number;
+    label: string;
+  } | null>(null);
+  const balanceHighlightTimerRef = useRef<number | null>(null);
+
+  const triggerBalanceHighlight = useCallback((amountCents: number, label: string) => {
+    setBalanceHighlight({ amountCents, label });
+    if (balanceHighlightTimerRef.current) {
+      window.clearTimeout(balanceHighlightTimerRef.current);
+    }
+    balanceHighlightTimerRef.current = window.setTimeout(() => {
+      setBalanceHighlight(null);
+      balanceHighlightTimerRef.current = null;
+    }, 6500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (balanceHighlightTimerRef.current) {
+        window.clearTimeout(balanceHighlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  // First-access special-link welcome onboarding & automatic R$ 50,00 visual notification
+  useEffect(() => {
+    if (currentAccount || hasSeenSpecialLinkWelcome()) return;
+    markSpecialLinkWelcomeSeen();
+    setSpecialLinkModalOpen(true);
+    triggerBalanceHighlight(GUEST_ENTRY_BONUS_CENTS, '+R$ 50');
+    showToast({
+      type: 'success',
+      title: 'Bônus de Link Especial Ativado!',
+      message: `Você ganhou ${formatBRL(
+        GUEST_ENTRY_BONUS_CENTS
+      )} para jogar grátis agora! Cadastre-se para ganhar +${formatBRL(REGISTRATION_BONUS_CENTS)}.`,
+      actionLabel: 'Ganhar +R$ 100',
+      onAction: () => {
+        setSpecialLinkModalOpen(false);
+        openAuth('register');
+      },
+      durationMs: 6000,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openAuth = (mode: 'login' | 'register', pending: 'deposit' | null = null) => {
     setAuthMode(mode);
@@ -316,34 +286,34 @@ export default function App() {
 
   const handleAuthSuccess = (account: UserAccount, mode: 'login' | 'register', serverToken?: string) => {
     setCurrentAccount(account);
-    currentAccountRef.current = account;
     setPlayer(account.playerState);
-    playerRef.current = account.playerState;
     setTransactions(account.transactions);
     setTestAccountToken(serverToken || null);
     setAuthModalOpen(false);
+    setSpecialLinkModalOpen(false);
+    setWelcomeWinModal({ open: false, lastWinCents: 0 });
+    setGuestConversionModal({ open: false, mode: 'three_rounds' });
 
     if (mode === 'register') {
-      trackSheetEvent({
-        type: 'register',
-        ...buildTrackingIdentity(account, account.playerState),
-        bonusCents: account.playerState.bonusBalanceCents,
-        utm: getUtmSummary(),
-        timestamp: account.createdAt,
+      triggerBalanceHighlight(REGISTRATION_BONUS_CENTS, '+R$ 100');
+      showToast({
+        type: 'success',
+        title: `Cadastro Concluído! +${formatBRL(REGISTRATION_BONUS_CENTS)} Liberado!`,
+        message: `Bem-vindo(a), ${account.name}! Somamos +${formatBRL(
+          REGISTRATION_BONUS_CENTS
+        )} ao seu saldo. Total em conta: ${formatBRL(
+          account.playerState.bonusBalanceCents + account.playerState.realBalanceCents
+        )}.`,
+        durationMs: 5500,
+      });
+    } else {
+      showToast({
+        type: 'success',
+        title: 'Login Realizado!',
+        message: `Que bom ver você de volta, ${account.name}!`,
+        durationMs: 4200,
       });
     }
-
-    showToast({
-      type: 'success',
-      title: mode === 'register' ? 'Conta Criada com Sucesso!' : 'Login Realizado!',
-      message:
-        mode === 'register'
-          ? `Bem-vindo(a), ${account.name}! Seu bônus de ${formatBRL(
-              account.playerState.bonusBalanceCents
-            )} foi salvo na sua conta.`
-          : `Que bom ver você de volta, ${account.name}!`,
-      durationMs: 4200,
-    });
 
     if (pendingActionAfterAuth === 'deposit') {
       setTimeout(() => setDepositModalOpen(true), 250);
@@ -384,15 +354,18 @@ export default function App() {
   // Called when playable balance is insufficient to cover a bet
   const handleRequireDeposit = () => {
     if (!isAuthenticated) {
+      setGuestConversionModal({ open: true, mode: 'zero_balance' });
       showToast({
-        type: 'warning',
-        title: 'Bônus Inicial Utilizado',
-        message: 'Crie sua conta grátis e faça um depósito PIX para multiplicar por 5X!',
-        actionLabel: 'Criar Conta',
-        onAction: () => openAuth('register', 'deposit'),
+        type: 'info',
+        title: `Libere +${formatBRL(REGISTRATION_BONUS_CENTS)} Grátis!`,
+        message: 'Crie sua conta em segundos para continuar jogando sem precisar depositar antes.',
+        actionLabel: 'Ganhar +R$ 100',
+        onAction: () => {
+          setGuestConversionModal({ open: false, mode: 'zero_balance' });
+          openAuth('register');
+        },
         durationMs: 4500,
       });
-      openAuth('register', 'deposit');
       return;
     }
 
@@ -438,8 +411,8 @@ export default function App() {
       setTelemetry((prev) => recordRolloverCompleted(prev));
       showToast({
         type: 'success',
-        title: 'Rollover Concluído via Trilha!',
-        message: `Dia ${result.mission.day} resgatado e bônus convertido para Saldo Real sacável!`,
+        title: 'Saque do Bônus Liberado!',
+        message: `Dia ${result.mission.day} resgatado e seu bônus foi convertido em Saldo Real sacável!`,
         durationMs: 5000,
       });
     } else if (result.rolloverReducedCents > 0) {
@@ -448,15 +421,15 @@ export default function App() {
         title: `Dia ${result.mission.day} Resgatado!`,
         message: `+${formatBRL(result.mission.bonusRewardCents)} em bônus e -${formatBRL(
           result.rolloverReducedCents
-        )} reduzido do rollover!`,
+        )} adiantados na meta para liberar o saque!`,
         durationMs: 4500,
       });
     } else {
       showToast({
         type: 'success',
         title: `Dia ${result.mission.day} Concluído!`,
-        message: `+${formatBRL(result.mission.bonusRewardCents)} em bônus! Faça seu 1º PIX para ativar a aceleração de -${result.mission.rolloverBoostPct}% no rollover.`,
-        actionLabel: isAuthenticated ? 'Depositar PIX' : 'Salvar Conta',
+        message: `+${formatBRL(result.mission.bonusRewardCents)} em bônus! Faça seu 1º PIX para acelerar a liberação do saque na Carteira.`,
+        actionLabel: isAuthenticated ? 'Depositar PIX' : 'Criar Conta',
         onAction: () => {
           if (isAuthenticated) setDepositModalOpen(true);
           else openAuth('register', 'deposit');
@@ -505,7 +478,10 @@ export default function App() {
     }
 
     let nextStreak = basePlayer.warmupStreak;
+    let nextRolloverTarget = basePlayer.rolloverTargetCents || 0;
     let triggerFirstWinCelebration = false;
+    let flashRewardedCents = 0;
+    let shouldPromptThreeRounds = false;
 
     if (logItem?.type === 'bet') {
       const prevGoalMet = getMissionProgress(nextStreak).isGoalMet;
@@ -515,17 +491,35 @@ export default function App() {
         showToast({
           type: 'success',
           title: `Missão Dia ${nowProgress.mission.day} Pronta!`,
-          message: `Toque para resgatar +${formatBRL(nowProgress.mission.bonusRewardCents)} e -${nowProgress.mission.rolloverBoostPct}% de rollover.`,
+          message: `Toque para resgatar +${formatBRL(nowProgress.mission.bonusRewardCents)} em bônus na sua Carteira.`,
           actionLabel: 'Resgatar',
           onAction: () => setActiveTab('wallet'),
           durationMs: 4500,
         });
       }
+
+      if (!isAuthenticated) {
+        const conversion = processGuestBetConversion(
+          {
+            ...basePlayer,
+            realBalanceCents: nextReal,
+            bonusBalanceCents: nextBonus,
+            rolloverTargetCents: nextRolloverTarget,
+            warmupStreak: nextStreak,
+          },
+          false
+        );
+        nextBonus = conversion.updatedPlayer.bonusBalanceCents;
+        nextRolloverTarget = conversion.updatedPlayer.rolloverTargetCents || nextRolloverTarget;
+        nextStreak = conversion.updatedPlayer.warmupStreak;
+        flashRewardedCents = conversion.flashRewardedCents;
+        shouldPromptThreeRounds = conversion.shouldPromptThreeRounds;
+      }
     }
 
     const distinctDaysPlayed = getDistinctDaysPlayed(nextStreak);
     let nextRolloverWagered = basePlayer.rolloverWageredCents || 0;
-    const rolloverTarget = basePlayer.rolloverTargetCents || 0;
+    const rolloverTarget = nextRolloverTarget;
     let unlockedBonus = false;
     let remainingDaysAfterRollover = 0;
 
@@ -563,67 +557,39 @@ export default function App() {
       triggerFirstWinCelebration = true;
     }
 
-    const nextTotalBetsCount =
-      logItem?.type === 'bet'
-        ? (basePlayer.totalBetsCount || 0) + 1
-        : basePlayer.totalBetsCount || 0;
-    const nextTotalWageredAllTime =
-      logItem?.type === 'bet'
-        ? (basePlayer.totalWageredAllTimeCents || 0) + logItem.amountCents
-        : basePlayer.totalWageredAllTimeCents || 0;
-
     const nextPlayerSnapshot: PlayerState = {
       ...basePlayer,
       realBalanceCents: nextReal,
       bonusBalanceCents: nextBonus,
       rolloverWageredCents: unlockedBonus ? 0 : nextRolloverWagered,
-      rolloverTargetCents: unlockedBonus ? 0 : basePlayer.rolloverTargetCents,
-      totalBetsCount: nextTotalBetsCount,
-      totalWageredAllTimeCents: nextTotalWageredAllTime,
+      rolloverTargetCents: unlockedBonus ? 0 : nextRolloverTarget,
       warmupStreak: nextStreak,
     };
     playerRef.current = nextPlayerSnapshot;
     setPlayer(nextPlayerSnapshot);
 
-    if (logItem && logItem.game !== 'Fortune Tiger') {
-      if (logItem.type === 'bet') {
-        const gameName = logItem.game;
-        const allowsConcurrentBets = gameName === 'Aviator' || gameName === 'Plinko Cyber';
-        if (!allowsConcurrentBets) {
-          while ((pendingSheetBetsRef.current.get(gameName)?.length || 0) > 0) {
-            flushOldestPendingBet(gameName, 0);
-          }
-        }
-        const timeoutId = window.setTimeout(() => {
-          flushOldestPendingBet(gameName, 0);
-        }, 45000);
-        const queue = pendingSheetBetsRef.current.get(gameName) || [];
-        queue.push({
-          game: gameName,
-          betCents: logItem.amountCents,
-          timestamp: Date.now(),
-          totalBetsCount: Math.max(1, nextTotalBetsCount),
-          totalWageredCents: nextTotalWageredAllTime,
-          timeoutId,
-        });
-        pendingSheetBetsRef.current.set(gameName, queue);
-      } else if (logItem.type === 'win') {
-        flushOldestPendingBet(logItem.game, logItem.amountCents);
-      }
+    if (flashRewardedCents > 0) {
+      triggerBalanceHighlight(flashRewardedCents, '+R$ 10');
+      showToast({
+        type: 'success',
+        title: 'Missão Relâmpago Concluída!',
+        message: `Você fez sua 1ª jogada e ganhou +${formatBRL(flashRewardedCents)} extras no saldo!`,
+        durationMs: 4500,
+      });
     }
 
     if (unlockedBonus) {
       setTelemetry((prev) => recordRolloverCompleted(prev));
       showToast({
         type: 'success',
-        title: 'Rollover & 7 Dias Concluídos!',
+        title: 'Saque do Bônus Liberado!',
         message: 'Seu saldo de bônus foi convertido para Saldo Real sacável!',
         durationMs: 4500,
       });
     } else if (remainingDaysAfterRollover > 0) {
       showToast({
         type: 'info',
-        title: 'Rollover 100% Concluído!',
+        title: 'Meta de Jogadas Concluída!',
         message: `Falta jogar em mais ${remainingDaysAfterRollover} ${
           remainingDaysAfterRollover === 1 ? 'dia diferente' : 'dias diferentes'
         } para liberar o saque do bônus.`,
@@ -635,22 +601,42 @@ export default function App() {
       setTimeout(() => {
         setWelcomeWinModal({ open: true, lastWinCents: logItem.amountCents });
       }, 650);
+    } else if (shouldPromptThreeRounds && !isAuthenticated) {
+      setTimeout(() => {
+        setGuestConversionModal((prev) =>
+          prev.open ? prev : { open: true, mode: 'three_rounds' }
+        );
+      }, 700);
     }
 
-    if (logItem) {
-      const newTx: LedgerTransaction = {
-        id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-        timestamp: Date.now(),
-        type: logItem.type,
-        game: logItem.game,
-        amountCents: logItem.amountCents,
-        balanceAfterCents: nextReal + nextBonus,
-        status: 'completed',
-      };
-      setTransactions((prev) => [newTx, ...prev]);
+    if (logItem || flashRewardedCents > 0) {
+      const addedTxs: LedgerTransaction[] = [];
+      if (flashRewardedCents > 0) {
+        addedTxs.push({
+          id: `flash_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: Date.now(),
+          type: 'bonus',
+          game: 'Missão Relâmpago · 1ª Jogada',
+          amountCents: flashRewardedCents,
+          balanceAfterCents: nextReal + nextBonus,
+          status: 'completed',
+        });
+      }
+      if (logItem) {
+        addedTxs.push({
+          id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: Date.now(),
+          type: logItem.type,
+          game: logItem.game,
+          amountCents: logItem.amountCents,
+          balanceAfterCents: nextReal + nextBonus,
+          status: 'completed',
+        });
+      }
+      setTransactions((prev) => [...addedTxs, ...prev]);
 
       if (
-        logItem.type === 'win' &&
+        logItem?.type === 'win' &&
         logItem.game !== 'Fortune Tiger' &&
         logItem.game !== 'Aviator' &&
         logItem.game !== 'Crash Live'
@@ -670,16 +656,6 @@ export default function App() {
     amountCents: number;
     expiresAt?: string;
   }) => {
-    trackSheetEvent({
-      type: 'deposit',
-      ...buildTrackingIdentity(currentAccountRef.current, playerRef.current),
-      amountCents: pending.amountCents,
-      status: 'pending',
-      txId: pending.transactionId,
-      depositCount: (playerRef.current.depositCount || 0) + 1,
-      timestamp: Date.now(),
-    });
-
     setPendingPixDeposits((prev) => {
       const filtered = prev.filter((item) => item.transactionId !== pending.transactionId);
       return [
@@ -705,17 +681,6 @@ export default function App() {
         setPendingPixDeposits((prev) => prev.filter((item) => item.transactionId !== transactionId));
       }
 
-      const nextDepositCount = (playerRef.current.depositCount || 0) + 1;
-      trackSheetEvent({
-        type: 'deposit',
-        ...buildTrackingIdentity(currentAccountRef.current, playerRef.current),
-        amountCents,
-        status: 'paid',
-        txId: transactionId || '',
-        depositCount: nextDepositCount,
-        timestamp: Date.now(),
-      });
-
       const bonusCredited = amountCents * 4;
       let computedBalanceAfter =
         playerRef.current.realBalanceCents +
@@ -727,10 +692,16 @@ export default function App() {
         const newBal = prev.realBalanceCents + amountCents;
         const newBonus = prev.bonusBalanceCents + bonusCredited;
         const discountPct = prev.warmupStreak?.rolloverDiscountPct || 0;
-        const rawAddedRollover = bonusCredited * 5;
+        const rawAddedRollover = bonusCredited * BONUS_WAGERING_MULTIPLIER;
         const discountedAddedRollover = Math.round(rawAddedRollover * (1 - discountPct / 100));
         const newRolloverTarget = (prev.rolloverTargetCents || 0) + discountedAddedRollover;
         computedBalanceAfter = newBal + newBonus;
+
+        const prevDepositCount = Number.isFinite(Number(prev.depositCount))
+          ? Number(prev.depositCount)
+          : prev.firstDepositClaimed
+            ? 1
+            : 0;
 
         return {
           ...prev,
@@ -738,7 +709,7 @@ export default function App() {
           bonusBalanceCents: newBonus,
           rolloverTargetCents: newRolloverTarget,
           firstDepositClaimed: true,
-          depositCount: (prev.depositCount || 0) + 1,
+          depositCount: prevDepositCount + 1,
         };
       });
 
@@ -839,23 +810,6 @@ export default function App() {
   };
 
   const handleWithdrawalRequest = (amountCents: number) => {
-    const isAuthenticated = Boolean(currentAccount) && !player.isGuestDemo;
-    if (
-      !isBonusWithdrawalUnlocked(player, isAuthenticated) ||
-      !Number.isFinite(amountCents) ||
-      amountCents < 2000 ||
-      amountCents > player.realBalanceCents
-    ) {
-      showToast({
-        type: 'error',
-        title: 'Saque bloqueado',
-        message: 'Conclua 100% do rollover, 7 dias ativos e o 1º depósito para liberar o saque.',
-        durationMs: 4000,
-      });
-      return;
-    }
-
-    const isTestAccount = currentAccount?.id === TEST_ACCOUNT_USER_ID;
     const newBal = Math.max(0, player.realBalanceCents - amountCents);
     setPlayer((prev) => ({
       ...prev,
@@ -868,35 +822,18 @@ export default function App() {
       type: 'withdrawal',
       amountCents: amountCents,
       balanceAfterCents: newBal + player.bonusBalanceCents,
-      status: isTestAccount ? 'pending' : 'completed',
+      status: 'completed',
     };
     setTransactions((prev) => [newTx, ...prev]);
 
-    trackSheetEvent({
-      type: 'withdraw',
-      ...buildTrackingIdentity(currentAccountRef.current, playerRef.current),
-      amountCents,
-      status: isTestAccount ? 'pending' : 'completed',
-      timestamp: newTx.timestamp,
+    showToast({
+      type: 'success',
+      title: 'Saque PIX Efetuado!',
+      message: `${formatBRL(amountCents)} enviado com sucesso para a chave ${
+        player.pixKey || player.cpfMasked
+      }.`,
+      durationMs: 4500,
     });
-
-    showToast(
-      isTestAccount
-        ? {
-            type: 'success',
-            title: 'Saque PIX Aprovado!',
-            message: `${formatBRL(amountCents)} aprovado. Aguarde até 30 minutos para a transferência.`,
-            durationMs: 5000,
-          }
-        : {
-            type: 'success',
-            title: 'Saque PIX Efetuado!',
-            message: `${formatBRL(amountCents)} enviado com sucesso para a chave ${
-              player.pixKey || player.cpfMasked
-            }.`,
-            durationMs: 4500,
-          }
-    );
   };
 
   const handleToggleSound = () => {
@@ -997,6 +934,22 @@ export default function App() {
       ? 'wallet'
       : 'cassino';
 
+  const activeDepositCount = Number.isFinite(Number(player.depositCount))
+    ? Number(player.depositCount)
+    : player.firstDepositClaimed
+      ? 1
+      : 0;
+  const activeDaysElapsed = computeDaysElapsedFromTimestamps(
+    player.createdAt || currentAccount?.createdAt
+  );
+  const activeDistinctDaysPlayed = Math.max(1, getDistinctDaysPlayed(player.warmupStreak));
+  const activeDynamicRtpState = resolveDynamicRtpState({
+    hasFirstDeposit: Boolean(player.firstDepositClaimed),
+    depositCount: activeDepositCount,
+    daysElapsed: activeDaysElapsed,
+    distinctDaysPlayed: activeDistinctDaysPlayed,
+  });
+
   return (
     <div
       className={`${
@@ -1013,6 +966,7 @@ export default function App() {
           isAuthenticated={isAuthenticated}
           activeTab={activeTab}
           player={player}
+          balanceHighlight={balanceHighlight}
           onSelectTab={handleTabChange}
           onOpenAuth={(mode) => openAuth(mode)}
           onOpenProfile={() => setProfileModalOpen(true)}
@@ -1071,6 +1025,8 @@ export default function App() {
             <HomeLobby
               isAuthenticated={isAuthenticated}
               player={player}
+              offerExpiresAtMs={offerExpiresAtMs}
+              flashMissionDone={Boolean(player.warmupStreak?.flashFirstBetRewarded)}
               searchFocusNonce={searchFocusNonce}
               onSelectGame={handleSelectGame}
               onOpenDeposit={handleOpenDeposit}
@@ -1086,8 +1042,9 @@ export default function App() {
               player={gamePlayer}
               userId={currentAccount?.id || 'guest'}
               hasFirstDeposit={Boolean(player.firstDepositClaimed)}
-              daysElapsed={daysElapsed}
-              depositCount={depositCount}
+              depositCount={activeDepositCount}
+              daysElapsed={activeDaysElapsed}
+              distinctDaysPlayed={activeDistinctDaysPlayed}
               onUpdateBalance={handleUpdateBalance}
               onRequireDeposit={handleRequireDeposit}
               onOpenDeposit={handleOpenDeposit}
@@ -1106,6 +1063,11 @@ export default function App() {
               getSpinContext={(): SpinContextSnapshot => {
                 const p = playerRef.current;
                 const active = telemetryRef.current.activeSession;
+                const depCount = Number.isFinite(Number(p.depositCount))
+                  ? Number(p.depositCount)
+                  : p.firstDepositClaimed
+                    ? 1
+                    : 0;
                 return {
                   userId: currentAccount?.id || 'guest',
                   consecutiveLosses: active.consecutiveLosses,
@@ -1116,26 +1078,15 @@ export default function App() {
                   withdrawableBalanceCents: p.realBalanceCents,
                   lockedBalanceCents: p.bonusBalanceCents,
                   hasFirstDeposit: Boolean(p.firstDepositClaimed),
-                  daysElapsed: daysElapsedRef.current,
-                  depositCount: depositCountRef.current,
+                  depositCount: depCount,
+                  daysElapsed: computeDaysElapsedFromTimestamps(
+                    p.createdAt || currentAccount?.createdAt
+                  ),
+                  distinctDaysPlayed: Math.max(1, getDistinctDaysPlayed(p.warmupStreak)),
                 };
               }}
               onSpinCompleted={(response: SpinApiResponse) => {
                 setTelemetry((prev) => recordSpinTelemetry(prev, response));
-                const p = playerRef.current;
-                trackSheetEvent({
-                  type: 'bet',
-                  ...buildTrackingIdentity(currentAccountRef.current, p),
-                  game: 'Fortune Tiger',
-                  betCents: response.betCents,
-                  winCents: response.totalWinCents,
-                  multiplier: response.finalMultiplier ? `${response.finalMultiplier}x` : '',
-                  totalBetsCount: Math.max(1, p.totalBetsCount || 1),
-                  totalWageredCents: p.totalWageredAllTimeCents || response.betCents,
-                  realBalanceCents: p.realBalanceCents,
-                  bonusBalanceCents: p.bonusBalanceCents,
-                  timestamp: Date.now(),
-                });
               }}
               onUpdateBalance={handleUpdateBalance}
               onRequireDeposit={handleRequireDeposit}
@@ -1163,7 +1114,6 @@ export default function App() {
           {activeTab === 'wallet' && (
             <WalletView
               isAuthenticated={isAuthenticated}
-              isTestAccount={currentAccount?.id === TEST_ACCOUNT_USER_ID}
               player={player}
               transactions={transactions}
               onOpenAuth={(mode) => openAuth(mode)}
@@ -1277,16 +1227,55 @@ export default function App() {
         onToggleSound={handleToggleSound}
       />
 
-      {/* First Win Guest Celebration Modal */}
+      {/* First-Access Special-Link Welcome Onboarding Modal */}
+      <SpecialLinkWelcomeModal
+        isOpen={specialLinkModalOpen && !isAuthenticated}
+        currentBonusCents={player.bonusBalanceCents + player.realBalanceCents}
+        offerExpiresAtMs={offerExpiresAtMs}
+        flashMissionDone={Boolean(player.warmupStreak?.flashFirstBetRewarded)}
+        onSelectGame={(gameId) => {
+          setSpecialLinkModalOpen(false);
+          triggerBalanceHighlight(GUEST_ENTRY_BONUS_CENTS, '+R$ 50');
+          handleSelectGame(gameId);
+        }}
+        onRegisterNow={() => {
+          setSpecialLinkModalOpen(false);
+          openAuth('register');
+        }}
+        onClose={() => {
+          setSpecialLinkModalOpen(false);
+          triggerBalanceHighlight(GUEST_ENTRY_BONUS_CENTS, '+R$ 50');
+        }}
+      />
+
+      {/* First Win Guest Celebration Modal (Stage 1) */}
       <WelcomeWinModal
         isOpen={welcomeWinModal.open}
         lastWinCents={welcomeWinModal.lastWinCents}
         totalBonusCents={player.bonusBalanceCents + player.realBalanceCents}
+        offerExpiresAtMs={offerExpiresAtMs}
         onRegisterNow={() => {
           setWelcomeWinModal({ open: false, lastWinCents: 0 });
           openAuth('register');
         }}
         onContinuePlaying={() => setWelcomeWinModal({ open: false, lastWinCents: 0 })}
+      />
+
+      {/* 3-Round & Zero-Balance Guest Conversion Modal (Stages 2 & 3) */}
+      <GuestConversionModal
+        isOpen={guestConversionModal.open && !isAuthenticated}
+        mode={guestConversionModal.mode}
+        currentBonusCents={player.bonusBalanceCents + player.realBalanceCents}
+        roundsPlayed={player.warmupStreak?.guestRoundsPlayed || 0}
+        offerExpiresAtMs={offerExpiresAtMs}
+        onRegisterNow={(openDepositAfter) => {
+          setGuestConversionModal({ open: false, mode: 'three_rounds' });
+          openAuth('register', openDepositAfter ? 'deposit' : null);
+        }}
+        onContinuePlaying={() =>
+          setGuestConversionModal({ open: false, mode: 'three_rounds' })
+        }
+        onClose={() => setGuestConversionModal({ open: false, mode: 'three_rounds' })}
       />
 
       {/* Modals & Dialogs */}
@@ -1379,7 +1368,7 @@ export default function App() {
         auditToken={auditToken}
         onAuditTokenChange={setAuditToken}
         telemetry={telemetry}
-        rtpPolicy={activeRtpPolicy}
+        dynamicRtpState={activeDynamicRtpState}
         rolloverWageredCents={player.rolloverWageredCents || 0}
         rolloverTargetCents={player.rolloverTargetCents || 0}
         withdrawableBalanceCents={player.realBalanceCents}

@@ -10,7 +10,17 @@ import fortuneRabbitImg from '../assets/images/card_fortune_rabbit_1796953655406
 import casinoShortcutImg from '../assets/images/shortcut_casino_gold_1796953657440.jpg';
 import aviatorImg from '../assets/images/card_aviator_crash_1795706802554.jpg';
 import minesGemsImg from '../assets/images/card_mines_gems_1795706803650.jpg';
+import specialLinkGoldBgImg from '../assets/images/special_link_gold_bg_1797443638875.jpg';
 import { preloadFortuneTigerAssets } from '../game/AssetProcessor';
+import {
+  GUEST_FLASH_FIRST_BET_BONUS_CENTS,
+  REGISTRATION_BONUS_CENTS,
+} from '../services/warmupService';
+import {
+  getOrInitSpecialOfferExpiresAt,
+  useOfferCountdown,
+  useRotatingSocialProof,
+} from '../services/guestConversion';
 import {
   ASSET_URLS,
   ENVELOPE_SPRITESHEET_URL,
@@ -22,6 +32,8 @@ import {
 interface HomeLobbyProps {
   isAuthenticated: boolean;
   player: PlayerState;
+  offerExpiresAtMs?: number;
+  flashMissionDone?: boolean;
   searchFocusNonce?: number;
   onSelectGame: (gameId: GameId) => void;
   onOpenDeposit: () => void;
@@ -54,33 +66,33 @@ interface HeroSlide {
 const HERO_SLIDES: HeroSlide[] = [
   {
     id: 'tiger-welcome',
-    multiplierBadge: '500x',
-    kicker: 'Cassino Online · Jogos com Alta Taxa de Retorno',
-    headline: 'Comece Agora com R$ 50,00 de Bônus de Boas-Vindas',
+    multiplierBadge: 'LINK ESPECIAL',
+    kicker: 'Bônus Ativo · Jogue Sem Cadastro Longo',
+    headline: 'Você ganhou R$ 50,00 para jogar grátis agora!',
     subtitle:
-      'Entre direto no Fortune Tiger ou Aviator sem cadastro longo. Ganhe no bônus e salve seu progresso quando quiser.',
+      'Seu link especial liberou R$ 50,00 no Fortune Tiger e Aviator. Crie sua conta grátis depois para ganhar +R$ 100,00 extras.',
     image: heroTigerGoldImg,
     primaryCta: 'Jogar Agora Grátis',
     primaryAction: 'slot',
   },
   {
-    id: 'fortune-tiger-rollover',
+    id: 'fortune-tiger-showcase',
     multiplierBadge: '2.500x',
     kicker: 'Slot Principal · Multiplicadores Ao Vivo',
-    headline: 'Acelere seu Rollover no Fortune Tiger',
+    headline: 'Gire e Multiplique no Fortune Tiger',
     subtitle:
-      'Fortune Tiger conta 100% no rollover com giros instantâneos e saques via PIX sem burocracia.',
+      'Carta da Sorte de até 10x, rodadas instantâneas e prêmios multiplicados direto na sua banca.',
     image: gatesOlympusImg,
     primaryCta: 'Jogar Fortune Tiger',
     primaryAction: 'slot',
   },
   {
     id: 'trilha-7-dias',
-    multiplierBadge: '5.000x',
+    multiplierBadge: '7 DIAS',
     kicker: 'Clássicos PG · Bônus Diário na Trilha',
-    headline: 'Jogue 7 Dias e Reduza seu Rollover',
+    headline: 'Jogue 7 Dias e Ganhe Bônus Extras',
     subtitle:
-      'Complete missões simples por dia na Trilha de 7 Dias para desbloquear bônus extras.',
+      'Complete missões simples por dia na Trilha de 7 Dias para somar recompensas extras na sua conta.',
     image: fortuneRabbitImg,
     primaryCta: 'Abrir Fortune Tiger',
     primaryAction: 'slot',
@@ -91,7 +103,7 @@ const HERO_SLIDES: HeroSlide[] = [
     kicker: 'Crash Games · Cashout Instantâneo',
     headline: 'Decole no Aviator com Multiplicadores Reais',
     subtitle:
-      'Conta 100% no rollover do bônus, com cashout ao vivo no gráfico e lucros antes da queda.',
+      'Acompanhe o gráfico ao vivo e faça cashout no momento certo para multiplicar sua banca antes da queda.',
     image: aviatorImg,
     primaryCta: 'Voar no Aviator',
     primaryAction: 'crash',
@@ -225,7 +237,7 @@ const LOBBY_GAMES: LobbyGameCard[] = [
     id: 'crash',
     title: 'Aviator',
     provider: 'Crash Games',
-    highlight: '100% Rollover · Cashout Ao Vivo 150x',
+    highlight: 'Cashout Ao Vivo · Multiplicadores até 150x',
     category: 'crash',
     ctaLabel: 'Voar Agora',
     image: '/assets/aistudio/aviator_logo_transparent.png',
@@ -250,6 +262,8 @@ const LOBBY_GAMES: LobbyGameCard[] = [
 export const HomeLobby: React.FC<HomeLobbyProps> = ({
   isAuthenticated,
   player,
+  offerExpiresAtMs,
+  flashMissionDone = false,
   searchFocusNonce = 0,
   onSelectGame,
   onOpenDeposit,
@@ -266,6 +280,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   const [tickerFading, setTickerFading] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const { isInstalled } = usePWAInstall();
+  const [fallbackExpiry] = useState<number>(() => getOrInitSpecialOfferExpiresAt());
+  const { formattedTime } = useOfferCountdown(offerExpiresAtMs || fallbackExpiry);
+  const bannerSocialProof = useRotatingSocialProof(4000);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const gamesSectionRef = useRef<HTMLElement | null>(null);
@@ -377,6 +394,180 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
 
   return (
     <div className="flex flex-col w-full gap-4 select-none pb-24 md:pb-12 pt-3">
+      {/* BANNER LINK ESPECIAL (VISITANTE) */}
+      {!isAuthenticated && (
+        <section
+          aria-label="Bônus de Link Especial"
+          className="relative w-full rounded-2xl bg-[radial-gradient(110%_130%_at_0%_0%,rgba(250,204,21,0.16)_0%,transparent_48%),radial-gradient(95%_120%_at_100%_100%,rgba(225,29,72,0.14)_0%,transparent_52%),#14161c] border border-primary/40 p-4 sm:p-5 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-3.5 overflow-hidden"
+        >
+          {!failedImages['vip_special_bg'] && (
+            <img
+              src={specialLinkGoldBgImg}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              onError={() => setFailedImages((prev) => ({ ...prev, vip_special_bg: true }))}
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-right opacity-75"
+            />
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#111318]/92 via-[#14161c]/72 to-[#14161c]/42"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14161c]/80 via-transparent to-[#14161c]/35 sm:hidden"
+          />
+          {/* Top metallic highlight hairline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 inset-x-10 h-px bg-gradient-to-r from-transparent via-primary/75 to-transparent"
+          />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            {/* Left Zone: Sculptural Offer Anchor */}
+            <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-space text-[11px] font-bold tracking-wide text-primary">
+                <span>Link Especial Ativado</span>
+                <span aria-hidden="true" className="text-on-surface-variant/50">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1 text-[#fda4af] tabular-nums">
+                  <span className="material-symbols-outlined text-[13.5px]">timer</span>
+                  <span>Expira em {formattedTime}</span>
+                </span>
+                <span aria-hidden="true" className="text-on-surface-variant/50">
+                  ·
+                </span>
+                <span className="text-emerald-400">
+                  {flashMissionDone
+                    ? 'Missão +R$ 10,00 Concluída'
+                    : `1ª Jogada = +${formatBRL(GUEST_FLASH_FIRST_BET_BONUS_CENTS)}`}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <span className="font-sora text-[26px] sm:text-[32px] font-extrabold leading-none tracking-tight tabular-nums bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#ca8a04] bg-clip-text text-transparent">
+                  R$ 50,00
+                </span>
+                <h2 className="font-sora text-[16px] sm:text-[19px] font-extrabold text-on-surface leading-tight text-balance">
+                  liberados para jogar grátis agora
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-space text-[11.5px] sm:text-[12px] text-on-surface-variant pt-0.5">
+                <span>
+                  <strong className="text-emerald-400 tabular-nums">R$ 50,00</strong> no saldo
+                </span>
+                <span aria-hidden="true" className="text-on-surface-variant/45">
+                  ·
+                </span>
+                <span>
+                  <strong className="text-primary tabular-nums">
+                    +{formatBRL(GUEST_FLASH_FIRST_BET_BONUS_CENTS)}
+                  </strong>{' '}
+                  na 1ª jogada
+                </span>
+                <span aria-hidden="true" className="text-on-surface-variant/45">
+                  ·
+                </span>
+                <span>
+                  <strong className="text-[#fda4af] tabular-nums">
+                    +{formatBRL(REGISTRATION_BONUS_CENTS)}
+                  </strong>{' '}
+                  ao criar conta
+                </span>
+              </div>
+            </div>
+
+            {/* Right Zone: Visual Game Launch Tiles + Registration CTA */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  onSelectGame('slot');
+                }}
+                className="group min-h-[48px] px-3 sm:px-3.5 rounded-xl bg-[radial-gradient(circle_at_15%_25%,rgba(250,204,21,0.2),transparent_70%),linear-gradient(155deg,#271c0a_0%,#15171e_100%)] border border-primary/50 hover:border-primary text-on-surface shadow-[0_8px_20px_rgba(245,185,56,0.16)] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {!failedImages['vip_tiger'] ? (
+                  <img
+                    src="/assets/aistudio/1796952902726_fc99cee7.png"
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedImages((prev) => ({ ...prev, vip_tiger: true }))}
+                    className="w-6 h-6 object-contain shrink-0 group-hover:scale-105 transition-transform"
+                  />
+                ) : (
+                  <span className="material-symbols-outlined text-[18px] text-primary shrink-0">
+                    casino
+                  </span>
+                )}
+                <span className="font-sora text-[12px] sm:text-[12.5px] font-extrabold text-primary">
+                  Fortune Tiger
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  onSelectGame('crash');
+                }}
+                className="group min-h-[48px] px-3 sm:px-3.5 rounded-xl bg-[radial-gradient(circle_at_15%_25%,rgba(225,29,72,0.28),transparent_70%),linear-gradient(155deg,#2c0c16_0%,#15171e_100%)] border border-[#f43f5e]/55 hover:border-[#fb7185] text-white shadow-[0_8px_20px_rgba(225,29,72,0.18)] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {!failedImages['vip_aviator'] ? (
+                  <img
+                    src="/assets/aistudio/aviator_logo_transparent.png"
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedImages((prev) => ({ ...prev, vip_aviator: true }))}
+                    className="w-6 h-6 object-contain shrink-0 group-hover:scale-105 transition-transform"
+                  />
+                ) : (
+                  <span className="material-symbols-outlined text-[18px] text-[#fda4af] shrink-0">
+                    flight_takeoff
+                  </span>
+                )}
+                <span className="font-sora text-[12px] sm:text-[12.5px] font-extrabold text-white">
+                  Aviator
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  onOpenAuth();
+                }}
+                className="col-span-2 sm:col-span-1 min-h-[48px] px-4 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[12px] sm:text-[12.5px] font-extrabold shadow-[0_8px_22px_rgba(245,185,56,0.28)] active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">person_add</span>
+                <span>+{formatBRL(REGISTRATION_BONUS_CENTS)} Cadastro</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between gap-2 pt-2.5 border-t border-white/10 font-space text-[11px] text-on-surface-variant min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="material-symbols-outlined text-[15px] text-primary shrink-0">
+                workspace_premium
+              </span>
+              <span className="truncate">
+                <strong className="text-on-surface">{bannerSocialProof.name}</strong> ganhou{' '}
+                <strong className="text-primary tabular-nums">{bannerSocialProof.amount}</strong> no{' '}
+                {bannerSocialProof.game} · {bannerSocialProof.ago}
+              </span>
+            </div>
+            <span className="text-on-surface-variant/80 shrink-0 hidden sm:inline">
+              Sem depósito obrigatório para começar
+            </span>
+          </div>
+        </section>
+      )}
+
       {/* 1. BANNER PRINCIPAL 3D + PAGINAÇÃO */}
       <div className="flex flex-col gap-2.5">
         <section className="home-lobby-banner relative w-full rounded-2xl overflow-hidden border border-primary/20 bg-[#15171d]">
@@ -407,12 +598,14 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               <h1 className="font-sora text-[18px] sm:text-[31px] font-extrabold text-on-surface leading-[1.2] text-balance break-words">
                 {activeSlideIdx === 0 && isAuthenticated && player.firstDepositClaimed
                   ? 'Multiplicador 500% Ativo nos Jogos Populares'
-                  : activeSlide.headline}
+                  : activeSlideIdx === 0 && isAuthenticated
+                    ? 'Seu Bônus de Boas-Vindas & Cadastro Está Ativo!'
+                    : activeSlide.headline}
               </h1>
 
               <p className="font-space text-[12px] sm:text-[14px] text-on-surface-variant max-w-md leading-relaxed break-words">
                 {activeSlideIdx === 0 && isAuthenticated
-                  ? `Saldo disponível: ${formatBRL(playableBalance)}. Conclua a Trilha de 7 Dias para acelerar seu rollover.`
+                  ? `Saldo disponível: ${formatBRL(playableBalance)}. Aproveite Fortune Tiger e Aviator e acompanhe seu progresso na Carteira.`
                   : activeSlide.subtitle}
               </p>
             </div>

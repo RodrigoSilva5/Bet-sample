@@ -7,6 +7,10 @@ interface HeaderProps {
   isAuthenticated: boolean;
   activeTab: ActiveTab;
   player: PlayerState;
+  balanceHighlight?: {
+    amountCents: number;
+    label: string;
+  } | null;
   onSelectTab: (tab: ActiveTab) => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onOpenProfile: () => void;
@@ -20,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   isAuthenticated,
   activeTab,
   player,
+  balanceHighlight = null,
   onSelectTab,
   onOpenAuth,
   onOpenProfile,
@@ -108,7 +113,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Zone 3: Auth & Wallet Actions */}
-        <div className="flex items-center justify-end gap-1 sm:gap-2.5 flex-1 min-w-0">
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2.5 flex-1 min-w-0">
           {isAuthenticated ? (
             <>
               <div
@@ -116,9 +121,21 @@ export const Header: React.FC<HeaderProps> = ({
                   sound.playClick();
                   onOpenDeposit();
                 }}
-                className="flex items-center gap-1.5 sm:gap-2 bg-surface-container-low rounded-xl py-1 pl-2 sm:pl-3 pr-1 border border-outline-variant cursor-pointer hover:border-primary/50 transition-colors min-w-0 max-w-full"
+                className={`relative flex items-center gap-1.5 sm:gap-2 bg-surface-container-low rounded-xl py-1 pl-2 sm:pl-3 pr-1 border cursor-pointer transition-all min-w-0 max-w-full ${
+                  balanceHighlight
+                    ? 'border-emerald-400/80 shadow-[0_0_18px_rgba(16,185,129,0.35)]'
+                    : 'border-outline-variant hover:border-primary/50'
+                }`}
                 title="Depositar via PIX"
               >
+                {balanceHighlight && (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500 text-[#09120d] font-space text-[9.5px] sm:text-[10px] font-extrabold tabular-nums whitespace-nowrap shadow-[0_4px_12px_rgba(16,185,129,0.45)] animate-bounce shrink-0"
+                  >
+                    +{formatBRL(balanceHighlight.amountCents)}
+                  </span>
+                )}
                 <div className="flex flex-col text-left leading-none min-w-0">
                   <span className="text-[9px] sm:text-[10px] font-space text-on-surface-variant truncate">
                     {player.bonusBalanceCents > 0 ? 'Saldo + Bônus' : 'Saldo'}
@@ -175,21 +192,34 @@ export const Header: React.FC<HeaderProps> = ({
             </>
           ) : (
             <>
-              <div
+              <button
+                type="button"
                 onClick={() => {
                   sound.playClick();
                   onSelectTab('wallet');
                 }}
-                className="hidden sm:flex items-center gap-1.5 px-3 h-10 rounded-xl bg-surface-container-low border border-outline-variant cursor-pointer hover:border-primary/40 transition-colors shrink-0"
-                title="Seu Bônus Inicial de Boas-Vindas"
+                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 h-9 sm:h-10 rounded-xl bg-surface-container-low border cursor-pointer transition-all shrink-0 ${
+                  balanceHighlight
+                    ? 'border-primary shadow-[0_0_16px_rgba(245,185,56,0.35)]'
+                    : 'border-outline-variant hover:border-primary/40'
+                }`}
+                title="Seu Bônus de Link Especial"
               >
-                <span className="text-[11px] font-space text-on-surface-variant whitespace-nowrap">
+                {balanceHighlight && (
+                  <span
+                    role="status"
+                    className="px-1.5 py-0.5 rounded bg-emerald-500 text-[#09120d] font-space text-[9px] font-extrabold uppercase tracking-wide animate-pulse shrink-0"
+                  >
+                    {balanceHighlight.label}
+                  </span>
+                )}
+                <span className="hidden sm:inline text-[11px] font-space text-on-surface-variant whitespace-nowrap">
                   Bônus:
                 </span>
-                <span className="text-[13px] font-sora font-bold text-primary tabular-nums whitespace-nowrap">
+                <span className="text-[11.5px] sm:text-[13px] font-sora font-bold text-primary tabular-nums whitespace-nowrap">
                   {formatBRL(playableBalanceCents)}
                 </span>
-              </div>
+              </button>
 
               <button
                 type="button"

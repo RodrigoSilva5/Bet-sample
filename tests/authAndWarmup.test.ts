@@ -12,22 +12,34 @@ import {
   loginAccount,
   logoutAccount,
   getCurrentAccount,
+  getGuestTrialState,
+  GUEST_PLAYER_STATE,
   updateAccountPayerDetails,
-  upsertServerTestAccount,
 } from '../src/services/authStorage.ts';
 import {
+  BONUS_WAGERING_MULTIPLIER,
+  GUEST_ENTRY_BONUS_CENTS,
+  GUEST_FLASH_FIRST_BET_BONUS_CENTS,
+  GUEST_ROUNDS_PROMPT_THRESHOLD,
+  REGISTRATION_BONUS_CENTS,
   WARMUP_7_DAYS,
   REQUIRED_DAYS_FOR_WITHDRAWAL,
   createInitialWarmupStreak,
-  getDistinctDaysPlayed,
   getLocalDateKey,
+  getRemainingWageringSummary,
   normalizeStreakForToday,
+  processGuestBetConversion,
   recordBetInStreak,
   isRolloverComplete,
   isBonusWithdrawalUnlocked,
   claimCurrentMissionDay,
 } from '../src/services/warmupService.ts';
-import { PlayerState, TEST_ACCOUNT_USER_ID, UserAccount } from '../src/types/casino.ts';
+import {
+  SPECIAL_OFFER_DURATION_MS,
+  formatCountdownMMSS,
+  getOrInitSpecialOfferExpiresAt,
+} from '../src/services/guestConversion.ts';
+import { PlayerState } from '../src/types/casino.ts';
 
 function installMemoryLocalStorage(): () => void {
   const g = globalThis as Record<string, unknown>;
@@ -82,12 +94,27 @@ test('registerAccount, loginAccount, and updateAccountPayerDetails manage accoun
     });
     assert.equal(badReg.ok, false);
 
+    // Verify guest special-link entry defaults (R$ 50,00 + 3x wagering target = R$ 150,00)
+    assert.equal(GUEST_PLAYER_STATE.bonusBalanceCents, 5000);
+    assert.equal(GUEST_PLAYER_STATE.rolloverTargetCents, 15000);
+    assert.equal(BONUS_WAGERING_MULTIPLIER, 3);
+
+    const guestInit = getGuestTrialState();
+    assert.equal(guestInit.player.bonusBalanceCents, GUEST_ENTRY_BONUS_CENTS);
+    assert.equal(guestInit.player.rolloverTargetCents, 15000);
+    assert.equal(guestInit.transactions[0]?.type, 'bonus');
+    assert.equal(guestInit.transactions[0]?.amountCents, 5000);
+
     const reg = registerAccount({
       name: 'Lucas Ferreira',
       email: 'lucas.ferreira@example.com',
       cpf,
       phone: '(11) 97142-6083',
       password: 'senhaSegura123',
+      guestSeed: {
+        playerState: guestInit.player,
+        transactions: guestInit.transactions,
+      },
     });
     assert.equal(reg.ok, true);
     if (!reg.ok) return;
@@ -95,6 +122,14 @@ test('registerAccount, loginAccount, and updateAccountPayerDetails manage accoun
     assert.equal(reg.account.phoneDigits, '11971426083');
     assert.equal(reg.account.cpfDigits, cpf);
     assert.equal(getCurrentAccount()?.id, reg.account.id);
+    // Guest R$ 50,00 + Registration +R$ 100,00 = R$ 150,00 total bonus, 3x target = R$ 450,00
+    assert.equal(
+      reg.account.playerState.bonusBalanceCents,
+      GUEST_ENTRY_BONUS_CENTS + REGISTRATION_BONUS_CENTS
+    );
+    assert.equal(reg.account.playerState.rolloverTargetCents, 45000);
+    assert.equal(reg.account.transactions[0]?.game, 'Bônus de Cadastro');
+    assert.equal(reg.account.transactions[0]?.amountCents, REGISTRATION_BONUS_CENTS);
 
     const dup = registerAccount({
       name: 'Outro Nome',
@@ -204,66 +239,72 @@ test('7-day streak progression, rollover discount, and bonus withdrawal unlock r
   };
   assert.equal(isRolloverComplete(readyPlayer), true);
   assert.equal(isBonusWithdrawalUnlocked(readyPlayer, true), true);
+
+  // Plain-language wagering summary & 3x mission multiplier before 1st deposit
+  const guestSummary = getRemainingWageringSummary(GUEST_PLAYER_STATE, 500);
+  assert.equal(guestSummary.remainingCents, 15000);
+  assert.equal(guestSummary.remainingPlays, 30);
+  assert.equal(guestSummary.pct, 0);
+
+  const nonDepositedAfterBet: PlayerState = {
+    ...GUEST_PLAYER_STATE,
+    warmupStreak: recordBetInStreak(GUEST_PLAYER_STATE.warmupStreak, 500),
+  };
+  const preDepositClaim = claimCurrentMissionDay(nonDepositedAfterBet);
+  assert.ok(preDepositClaim);
+  assert.equal(
+    preDepositClaim.updatedPlayer.rolloverTargetCents,
+    15000 + preDepositClaim.mission.bonusRewardCents * 3
+  );
 });
 
-test('Active session 7-day backfill applies exclusively to QA test account and leaves regular users untouched', () => {
+test('guest conversion awards 1st-bet flash bonus once, prompts on 3rd round once, and persists 15-min countdown', () => {
   const cleanupStorage = installMemoryLocalStorage();
   try {
-    const cpf = generateValidCpf();
-    const reg = registerAccount({
-      name: 'Usuario Comum',
-      email: 'comum@example.com',
-      cpf,
-      phone: '(11) 98888-7777',
-      password: 'Password123',
-    });
-    assert.equal(reg.ok, true);
-    if (!reg.ok) return;
+    // 1. Countdown persistence & formatting
+    const baseNow = 1_700_000_000_000;
+    const expiry1 = getOrInitSpecialOfferExpiresAt(baseNow);
+    assert.equal(expiry1, baseNow + SPECIAL_OFFER_DURATION_MS);
+    assert.equal(formatCountdownMMSS(expiry1, baseNow), '15:00');
+    assert.equal(formatCountdownMMSS(expiry1, baseNow + 65_000), '13:55');
+    // Re-calling before expiry preserves original deadline
+    assert.equal(getOrInitSpecialOfferExpiresAt(baseNow + 30_000), expiry1);
 
-    const regularSession = getCurrentAccount();
-    assert.ok(regularSession);
-    assert.equal(getDistinctDaysPlayed(regularSession.playerState.warmupStreak), 0);
-    assert.equal(isBonusWithdrawalUnlocked(regularSession.playerState, true), false);
+    // 2. Authenticated user skips guest conversion
+    const authRes = processGuestBetConversion(GUEST_PLAYER_STATE, true);
+    assert.equal(authRes.flashRewardedCents, 0);
+    assert.equal(authRes.shouldPromptThreeRounds, false);
 
-    // Seed an older/incomplete QA test account session in localStorage
-    const legacyQaAccount: UserAccount = {
-      ...regularSession,
-      id: TEST_ACCOUNT_USER_ID,
-      name: 'Conta Teste Produção',
-      email: 'qa@example.com',
-      passwordHash: '__server_verified__',
-      playerState: {
-        ...regularSession.playerState,
-        name: 'Conta Teste Produção',
-        realBalanceCents: 850_000,
-        bonusBalanceCents: 0,
-        rolloverWageredCents: 1000,
-        rolloverTargetCents: 25000,
-        firstDepositClaimed: false,
-        warmupStreak: createInitialWarmupStreak(),
-      },
-    };
-    localStorage.setItem('vortex_accounts_v1', JSON.stringify([legacyQaAccount, regularSession]));
-    localStorage.setItem('vortex_session_v1', JSON.stringify({ userId: TEST_ACCOUNT_USER_ID, loggedInAt: Date.now() }));
+    // 3. Round 1 (guest): credits +R$ 10,00 flash bonus + 3x target (+3000)
+    assert.equal(GUEST_FLASH_FIRST_BET_BONUS_CENTS, 1000);
+    assert.equal(GUEST_ROUNDS_PROMPT_THRESHOLD, 3);
 
-    const restoredQa = getCurrentAccount();
-    assert.ok(restoredQa);
-    assert.equal(restoredQa.id, TEST_ACCOUNT_USER_ID);
-    assert.equal(getDistinctDaysPlayed(restoredQa.playerState.warmupStreak), 7);
-    assert.deepEqual(restoredQa.playerState.warmupStreak?.claimedDays, [1, 2, 3, 4, 5, 6, 7]);
-    assert.equal(isRolloverComplete(restoredQa.playerState), true);
-    assert.equal(isBonusWithdrawalUnlocked(restoredQa.playerState, true), true);
+    const r1 = processGuestBetConversion(GUEST_PLAYER_STATE, false);
+    assert.equal(r1.flashRewardedCents, 1000);
+    assert.equal(r1.shouldPromptThreeRounds, false);
+    assert.equal(r1.updatedPlayer.bonusBalanceCents, 5000 + 1000);
+    assert.equal(r1.updatedPlayer.rolloverTargetCents, 15000 + 3000);
+    assert.equal(r1.updatedPlayer.warmupStreak?.guestRoundsPlayed, 1);
+    assert.equal(r1.updatedPlayer.warmupStreak?.flashFirstBetRewarded, true);
 
-    // Upsert keeps balance and enforces 7 completed days
-    const upsertedQa = upsertServerTestAccount({
-      ...legacyQaAccount,
-      playerState: {
-        ...legacyQaAccount.playerState,
-        realBalanceCents: 1_000_000,
-      },
-    });
-    assert.equal(upsertedQa.playerState.realBalanceCents, 1_000_000);
-    assert.equal(getDistinctDaysPlayed(upsertedQa.playerState.warmupStreak), 7);
+    // 4. Round 2 (guest): no double flash bonus, no 3-round prompt yet
+    const r2 = processGuestBetConversion(r1.updatedPlayer, false);
+    assert.equal(r2.flashRewardedCents, 0);
+    assert.equal(r2.shouldPromptThreeRounds, false);
+    assert.equal(r2.updatedPlayer.bonusBalanceCents, 6000);
+    assert.equal(r2.updatedPlayer.warmupStreak?.guestRoundsPlayed, 2);
+
+    // 5. Round 3 (guest): triggers 3-round prompt exactly once
+    const r3 = processGuestBetConversion(r2.updatedPlayer, false);
+    assert.equal(r3.flashRewardedCents, 0);
+    assert.equal(r3.shouldPromptThreeRounds, true);
+    assert.equal(r3.updatedPlayer.warmupStreak?.guestRoundsPlayed, 3);
+    assert.equal(r3.updatedPlayer.warmupStreak?.threeRoundsPromptShown, true);
+
+    // 6. Round 4 (guest): prompt flag already true, does not re-trigger
+    const r4 = processGuestBetConversion(r3.updatedPlayer, false);
+    assert.equal(r4.shouldPromptThreeRounds, false);
+    assert.equal(r4.updatedPlayer.warmupStreak?.guestRoundsPlayed, 4);
   } finally {
     cleanupStorage();
   }

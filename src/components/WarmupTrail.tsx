@@ -59,14 +59,14 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
             </h3>
             <span className="font-space text-[11px] sm:text-[12px] text-on-surface-variant leading-snug break-words">
               {player.firstDepositClaimed
-                ? `Acelerador ativo: -${streak.rolloverDiscountPct}% no rollover · Dia ${mission.day} de 7`
-                : 'Jogue em 7 dias distintos + 100% do rollover para liberar o saque do bônus'}
+                ? `Bônus diário ativo · Dia ${mission.day} de 7`
+                : 'Complete uma missão simples por dia para ganhar bônus extras'}
             </span>
           </div>
         </div>
 
         <span className="font-space text-[11px] sm:text-[12px] font-bold text-primary tabular-nums break-words max-w-full">
-          +{formatBRL(mission.bonusRewardCents)} · -{mission.rolloverBoostPct}% Rollover
+          +{formatBRL(mission.bonusRewardCents)} hoje
         </span>
       </div>
 
@@ -94,7 +94,7 @@ export const WarmupTrail: React.FC<WarmupTrailProps> = ({
                 {isClaimed ? 'check_circle' : isCurrent ? 'bolt' : 'lock'}
               </span>
               <span className="font-space text-[7.5px] sm:text-[9px] font-semibold tabular-nums mt-0.5 leading-tight truncate max-w-full">
-                -{item.rolloverBoostPct}%
+                +{Math.round(item.bonusRewardCents / 100)}R$
               </span>
             </div>
           );

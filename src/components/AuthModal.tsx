@@ -197,12 +197,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <div>
               <h2 className="font-sora text-[18px] font-extrabold text-on-surface leading-tight">
-                {mode === 'login' ? 'Acessar Conta' : 'Salvar Bônus & Registrar'}
+                {mode === 'login' ? 'Acessar Conta' : 'Criar Conta & Ganhar +R$ 100,00'}
               </h2>
               <span className="font-space text-[11px] text-secondary font-semibold">
                 {mode === 'login'
                   ? 'Entre com seu e-mail ou CPF'
-                  : 'Mantenha seu bônus e avance na Trilha de 7 Dias'}
+                  : 'Salve seu saldo atual e desbloqueie +R$ 100,00 extras'}
               </span>
             </div>
           </div>
@@ -255,10 +255,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Bonus Carryover Banner */}
         <div className="px-3.5 py-2.5 rounded-xl bg-secondary-container/10 border border-secondary-container/40 flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-secondary text-[22px] shrink-0">emoji_events</span>
+          <span className="material-symbols-outlined text-secondary text-[22px] shrink-0">redeem</span>
           <p className="font-space text-[11px] text-on-surface-variant leading-snug">
-            Seu saldo promocional atual de{' '}
-            <strong className="text-secondary tabular-nums">{formatBRL(guestBonusTotal)}</strong> e seu progresso na Trilha de 7 Dias serão salvos nesta conta.
+            {mode === 'register' ? (
+              <>
+                Você mantém seus <strong className="text-on-surface tabular-nums">{formatBRL(guestBonusTotal)}</strong> atuais e ganha{' '}
+                <strong className="text-secondary tabular-nums">+R$ 100,00</strong> de bônus extra na hora ao concluir o cadastro.
+              </>
+            ) : (
+              <>
+                Seu saldo e progresso ficam salvos com segurança na sua conta.
+              </>
+            )}
           </p>
         </div>
 
@@ -475,7 +483,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="submit"
               className="mt-1 w-full h-12 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-sora text-[14px] font-bold shadow-[0_6px_20px_rgba(225,29,72,0.4)] active:scale-95 transition-transform cursor-pointer"
             >
-              Salvar Bônus & Criar Conta
+              Criar Conta & Ganhar +R$ 100,00
             </button>
           </form>
         )}

@@ -571,7 +571,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                       Multiplicador <span className="text-secondary">500% (5X)</span>
                     </span>
                     <span className="font-space text-[11px] text-on-surface-variant">
-                      {player.firstDepositClaimed ? 'Bônus Recarga Ativo' : '1º Depósito Ativo'} · Liberação via Rollover
+                      {player.firstDepositClaimed ? 'Bônus Recarga Ativo' : '1º Depósito Ativo'} · Crédito imediato na banca
                     </span>
                   </div>
                 </div>

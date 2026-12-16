@@ -2,7 +2,14 @@
  * Provably Fair cryptographic module and game math formulas.
  * Implements strict integer math, BigInt combinatorics, and SHA-256 hashing.
  */
-import { resolveDynamicRtpPolicy, RtpDecayInput } from '../../server/rtpPolicy';
+
+import {
+  AERO_MAX_MULTIPLIER,
+  computeHighVarianceCrashPoint,
+  INITIAL_DAY1_RTP,
+  resolveDynamicRtpState,
+  RtpContextInput,
+} from './rtpPolicy.ts';
 
 const BPS = 10_000n;
 
@@ -120,36 +127,19 @@ export function diceMultiplierBps(direction: DiceDirection, threshold: number, h
 }
 
 // ================= CRASH MATH ================= //
-export const AERO_TARGET_RTP = 0.96;
-export const AERO_POST_FIRST_DEPOSIT_RTP = 0.75;
-
-const AERO_INSTANT_CRASH_PROB = 0.01;
-const AERO_TAKEOFF_PIVOT = 1.5;
+export const AERO_TARGET_RTP = INITIAL_DAY1_RTP;
+export const AERO_POST_FIRST_DEPOSIT_RTP = resolveDynamicRtpState({ hasFirstDeposit: true }).targetRtp;
 
 /**
- * Fallback Crash multiplier generator mirroring server curve + linear RTP decay (96% -> 40%):
- * - Near-zero instant crashes at 1.00x (1.0%) + smooth takeoff [1.02x, 1.49x] + 15x-50x tail.
+ * Fallback client crash point generator matching server/aeroCrash.ts high-variance curve
+ * and linear dynamic RTP decay (96% -> 40%).
  */
-export function generateCrashPoint(input: boolean | RtpDecayInput = false): number {
-  const { targetRtp } =
+export function generateCrashPoint(input: boolean | RtpContextInput = false): number {
+  const state =
     typeof input === 'boolean'
-      ? resolveDynamicRtpPolicy({ hasFirstDeposit: input })
-      : resolveDynamicRtpPolicy(input);
-  const rand = Math.random();
-  if (rand < AERO_INSTANT_CRASH_PROB) {
-    return 1.0;
-  }
-  const survivalAtPivot = targetRtp / AERO_TAKEOFF_PIVOT;
-  const earlyCutoff = 1 - survivalAtPivot;
-  if (rand < earlyCutoff) {
-    const span = Math.max(1e-6, earlyCutoff - AERO_INSTANT_CRASH_PROB);
-    const u = Math.min(0.999999, Math.max(0, (rand - AERO_INSTANT_CRASH_PROB) / span));
-    const earlyMult = 1.02 + Math.pow(u, 1.15) * 0.47;
-    return Math.max(1.02, Math.min(1.49, Math.floor((earlyMult + 1e-9) * 100) / 100));
-  }
-  const v = Math.max(1e-12, 1 - rand);
-  const mult = targetRtp / v;
-  return Math.max(AERO_TAKEOFF_PIVOT, Math.min(150.0, Math.floor((mult + 1e-9) * 100) / 100));
+      ? resolveDynamicRtpState({ hasFirstDeposit: input })
+      : resolveDynamicRtpState(input);
+  return computeHighVarianceCrashPoint(state.targetRtp, Math.random(), AERO_MAX_MULTIPLIER);
 }
 
 // ================= 3x3 SLOT MATH (GUIA TÉCNICO SEÇÃO 9) ================= //

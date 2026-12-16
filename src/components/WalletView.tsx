@@ -5,13 +5,13 @@ import { sound } from '../utils/audio';
 import { WarmupTrail } from './WarmupTrail';
 import {
   getDistinctDaysPlayed,
+  getRemainingWageringSummary,
   isRolloverComplete,
   REQUIRED_DAYS_FOR_WITHDRAWAL,
 } from '../services/warmupService';
 
 interface WalletViewProps {
   isAuthenticated: boolean;
-  isTestAccount?: boolean;
   player: PlayerState;
   transactions: LedgerTransaction[];
   onOpenAuth: (mode: 'login' | 'register') => void;
@@ -26,7 +26,6 @@ interface WalletViewProps {
 
 export const WalletView: React.FC<WalletViewProps> = ({
   isAuthenticated,
-  isTestAccount = false,
   player,
   transactions,
   onOpenAuth,
@@ -45,17 +44,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [isWithdrawing, setIsWithdrawing] = useState<boolean>(false);
   const [withdrawSuccess, setWithdrawSuccess] = useState<boolean>(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const [approvedWithdrawReceipt, setApprovedWithdrawReceipt] = useState<{
-    amountCents: number;
-    pixKey: string;
-    protocol: string;
-  } | null>(null);
 
-  const rolloverTarget = player.rolloverTargetCents || 0;
-  const rolloverWagered = player.rolloverWageredCents || 0;
-  const rolloverPct =
-    rolloverTarget > 0 ? Math.min(100, Math.round((rolloverWagered / rolloverTarget) * 100)) : 100;
+  const wageringSummary = getRemainingWageringSummary(player);
+  const rolloverTarget = wageringSummary.targetCents;
+  const rolloverWagered = wageringSummary.wageredCents;
+  const remainingWageringCents = wageringSummary.remainingCents;
+  const remainingPlays = wageringSummary.remainingPlays;
+  const rolloverPct = wageringSummary.pct;
   const rolloverDone = isRolloverComplete(player);
+
+  const playsLabel = `${remainingPlays} ${remainingPlays === 1 ? 'vez' : 'vezes'}`;
+  const simpleWageringInstruction = rolloverDone
+    ? 'Meta de jogadas concluída'
+    : isAuthenticated
+      ? `Jogue mais ${playsLabel} (ou aposte ${formatBRL(remainingWageringCents)}) para liberar o saque`
+      : `Jogue mais ${playsLabel} para liberar o saque`;
 
   const distinctDaysPlayed = getDistinctDaysPlayed(player.warmupStreak);
   const daysPct = Math.min(
@@ -80,7 +83,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     setWithdrawError(null);
     setWithdrawSuccess(false);
-    setApprovedWithdrawReceipt(null);
     if (player.realBalanceCents >= 2000) {
       setWithdrawAmount((Math.min(player.realBalanceCents, 5000) / 100).toFixed(2).replace('.', ','));
     }
@@ -93,7 +95,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
     if (!isAuthenticated || !player.firstDepositClaimed || !daysDone || !rolloverDone) {
       setWithdrawError(
-        'Conclua 7 dias distintos de jogo e 100% do rollover para liberar seu saque.'
+        'Conclua 7 dias diferentes de jogo e a meta de jogadas do bônus para liberar seu saque.'
       );
       return;
     }
@@ -120,20 +122,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setTimeout(() => {
       sound.playCashout();
       setIsWithdrawing(false);
+      setWithdrawSuccess(true);
       onRequestWithdrawal(cents);
-      if (isTestAccount) {
-        setApprovedWithdrawReceipt({
-          amountCents: cents,
-          pixKey: player.pixKey || player.cpfMasked,
-          protocol: `PIX-${Date.now().toString(36).toUpperCase()}`,
-        });
-      } else {
-        setWithdrawSuccess(true);
-        setTimeout(() => {
-          setWithdrawSuccess(false);
-          setWithdrawModalOpen(false);
-        }, 1500);
-      }
+      setTimeout(() => {
+        setWithdrawSuccess(false);
+        setWithdrawModalOpen(false);
+      }, 1500);
     }, 900);
   };
 
@@ -163,10 +157,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
     if (!rolloverDone) {
       missingReasons.push(
         isAuthenticated
-          ? `Complete 100% da meta de rollover (faltam ${formatBRL(
-              Math.max(0, rolloverTarget - rolloverWagered)
-            )} em apostas).`
-          : 'Complete 100% da meta de rollover do bônus após criar sua conta.'
+          ? `Jogue mais ${playsLabel} (ou aposte ${formatBRL(
+              remainingWageringCents
+            )}) para liberar o saque.`
+          : `Crie sua conta para ganhar +R$ 100,00 e jogue mais ${playsLabel} para liberar o saque.`
       );
     }
     if (isAuthenticated && player.firstDepositClaimed && daysDone && rolloverDone && player.realBalanceCents < 2000) {
@@ -185,179 +179,116 @@ export const WalletView: React.FC<WalletViewProps> = ({
             type="button"
             onClick={() => {
               sound.playClick();
-              setApprovedWithdrawReceipt(null);
               setWithdrawModalOpen(false);
             }}
             aria-label="Fechar aviso de saque"
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors"
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer transition-colors"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
 
-          <div className="flex items-start gap-3 pr-10">
+          <div className="flex items-start gap-3 pr-8">
             <div
               className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
-                approvedWithdrawReceipt || canWithdrawNow
+                canWithdrawNow
                   ? 'bg-secondary-container/20 border-secondary-container/50 text-secondary'
                   : 'bg-primary-container/15 border-primary-container/40 text-primary'
               }`}
             >
               <span className="material-symbols-outlined text-[24px]">
-                {approvedWithdrawReceipt
-                  ? 'schedule_send'
-                  : canWithdrawNow
-                    ? 'verified'
-                    : 'lock_clock'}
+                {canWithdrawNow ? 'verified' : 'lock_clock'}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-space text-[11px] font-bold uppercase tracking-wider text-secondary">
-                {approvedWithdrawReceipt
-                  ? 'Solicitação Aprovada'
-                  : canWithdrawNow
-                    ? 'Saque Liberado'
-                    : isFirstAttemptNotice
-                      ? 'Aviso na 1ª Tentativa de Saque'
-                      : 'Regras para Saque do Bônus'}
+                {canWithdrawNow
+                  ? 'Saque Liberado'
+                  : isFirstAttemptNotice
+                    ? 'Aviso na 1ª Tentativa de Saque'
+                    : 'Regras para Saque do Bônus'}
               </span>
               <h3 id="withdraw-gate-title" className="font-sora text-[18px] font-extrabold text-on-surface leading-tight">
-                {approvedWithdrawReceipt
-                  ? 'Saque PIX Aprovado!'
-                  : canWithdrawNow
-                    ? 'Solicitar Saque PIX'
-                    : 'Como liberar o saque do seu bônus'}
+                {canWithdrawNow
+                  ? 'Solicitar Saque PIX'
+                  : 'Como liberar o saque do seu bônus'}
               </h3>
             </div>
           </div>
 
-          {approvedWithdrawReceipt ? (
-            <div className="flex flex-col gap-4">
-              <div className="p-4 rounded-2xl bg-secondary-container/10 border border-secondary-container/40 flex flex-col gap-2">
-                <p className="font-space text-[13px] text-on-surface leading-relaxed">
-                  Seu saque de{' '}
-                  <strong className="font-sora text-secondary tabular-nums">
-                    {formatBRL(approvedWithdrawReceipt.amountCents)}
-                  </strong>{' '}
-                  foi aprovado e está na fila de transferência. Aguarde até{' '}
-                  <strong className="text-on-surface">30 minutos</strong> para a compensação na sua chave PIX.
-                </p>
-
-                <div className="pt-2.5 mt-1 border-t border-outline-variant/50 flex flex-col gap-1.5 text-[12px] font-space">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-on-surface-variant">Chave PIX</span>
-                    <span className="font-semibold text-on-surface truncate">
-                      {approvedWithdrawReceipt.pixKey}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-on-surface-variant">Prazo estimado</span>
-                    <span className="font-semibold text-secondary">Até 30 minutos</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-on-surface-variant">Status no extrato</span>
-                    <span className="font-semibold text-on-surface">Pendente de transferência</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-on-surface-variant">Protocolo</span>
-                    <span className="font-semibold text-outline tabular-nums">
-                      {approvedWithdrawReceipt.protocol}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setApprovedWithdrawReceipt(null);
-                  setWithdrawModalOpen(false);
-                }}
-                className="w-full h-12 rounded-xl bg-secondary-container hover:bg-secondary text-on-secondary font-space text-[13px] font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
-              >
-                Entendi, Fechar
-              </button>
+          {!canWithdrawNow && (
+            <div className="p-3.5 rounded-2xl bg-secondary-container/10 border border-secondary-container/35 flex flex-col gap-1.5">
+              <span className="font-space text-[12px] font-bold text-on-surface flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] text-secondary">info</span>
+                Como funciona a liberação:
+              </span>
+              <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
+                Para sacar o saldo de bônus convertido em dinheiro real, basta{' '}
+                <strong className="text-on-surface">atingir as jogadas do bônus</strong> e{' '}
+                <strong className="text-on-surface">
+                  jogar em {REQUIRED_DAYS_FOR_WITHDRAWAL} dias diferentes
+                </strong>{' '}
+                no Fortune Tiger ou Aviator.
+              </p>
             </div>
-          ) : (
-            <>
-              {!canWithdrawNow && (
-                <div className="p-3.5 rounded-2xl bg-secondary-container/10 border border-secondary-container/35 flex flex-col gap-1.5">
-                  <span className="font-space text-[12px] font-bold text-on-surface flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[16px] text-secondary">info</span>
-                    Regra cumulativa de desbloqueio:
-                  </span>
-                  <p className="font-space text-[12px] text-on-surface-variant leading-relaxed">
-                    Para sacar o saldo de bônus convertido em dinheiro real, é obrigatório{' '}
-                    <strong className="text-on-surface">completar 100% do rollover</strong> e{' '}
-                    <strong className="text-on-surface">
-                      jogar em {REQUIRED_DAYS_FOR_WITHDRAWAL} dias de calendário diferentes
-                    </strong>{' '}
-                    (contagem real diária).
-                  </p>
-                </div>
-              )}
+          )}
 
-              {/* Dual real-time progress trackers */}
-              <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/70">
-                {/* Requirement 1: 7 Distinct Calendar Days */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[12px] font-space">
-                    <span className="font-semibold text-on-surface flex items-center gap-1.5">
-                      <span
-                        className={`material-symbols-outlined text-[16px] ${
-                          daysDone ? 'text-secondary' : 'text-primary'
-                        }`}
-                      >
-                        {daysDone ? 'check_circle' : 'calendar_month'}
-                      </span>
-                      Dias diferentes jogados
-                    </span>
-                    <span className="font-bold text-secondary tabular-nums">
-                      {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
-                      style={{ width: `${daysPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Requirement 2: 100% Rollover */}
-                <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
-                    <span className="font-semibold text-on-surface flex items-center gap-1.5">
-                      <span
-                        className={`material-symbols-outlined text-[16px] ${
-                          rolloverDone ? 'text-secondary' : 'text-primary'
-                        }`}
-                      >
-                        {rolloverDone ? 'check_circle' : 'bolt'}
-                      </span>
-                      Rollover do bônus (100%)
-                    </span>
-                    <span className="font-bold text-secondary tabular-nums">
-                      {rolloverTarget > 0
-                        ? isAuthenticated
-                          ? `${rolloverPct}% (${formatBRL(rolloverWagered)} / ${formatBRL(rolloverTarget)})`
-                          : `${rolloverPct}% concluído`
-                        : '100%'}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
-                      style={{ width: `${rolloverPct}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-space text-outline">
-                    Contribuição por jogo: 100% no Fortune Tiger e Aviator · 0% nos demais jogos.
+          {/* Dual real-time progress trackers */}
+          <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/70">
+            {/* Requirement 1: 7 Distinct Calendar Days */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[12px] font-space">
+                <span className="font-semibold text-on-surface flex items-center gap-1.5">
+                  <span
+                    className={`material-symbols-outlined text-[16px] ${
+                      daysDone ? 'text-secondary' : 'text-primary'
+                    }`}
+                  >
+                    {daysDone ? 'check_circle' : 'calendar_month'}
                   </span>
-                </div>
+                  Dias diferentes jogados
+                </span>
+                <span className="font-bold text-secondary tabular-nums">
+                  {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias
+                </span>
               </div>
+              <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+                  style={{ width: `${daysPct}%` }}
+                />
+              </div>
+            </div>
 
-              {canWithdrawNow ? (
+            {/* Requirement 2: Plain-language wagering progress */}
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
+                <span className="font-semibold text-on-surface flex items-center gap-1.5">
+                  <span
+                    className={`material-symbols-outlined text-[16px] ${
+                      rolloverDone ? 'text-secondary' : 'text-primary'
+                    }`}
+                  >
+                    {rolloverDone ? 'check_circle' : 'bolt'}
+                  </span>
+                  Progresso para liberar o saque
+                </span>
+                <span className="font-bold text-secondary tabular-nums">
+                  {rolloverTarget > 0 ? `${rolloverPct}%` : '100%'}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+                  style={{ width: `${rolloverPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-space text-on-surface-variant leading-snug">
+                {simpleWageringInstruction} · Válido no Fortune Tiger e Aviator.
+              </span>
+            </div>
+          </div>
+
+          {canWithdrawNow ? (
             <form onSubmit={handleWithdrawSubmit} className="flex flex-col gap-3">
               <div className="flex items-center justify-between text-[12px] font-space">
                 <span className="text-on-surface-variant">
@@ -489,8 +420,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </button>
               </div>
             </div>
-              )}
-            </>
           )}
         </div>
       </div>
@@ -509,14 +438,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
             </div>
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <h2 className="font-sora text-[16px] sm:text-[18px] font-extrabold text-on-surface break-words">
-                Carteira de Visitante
+                Carteira de Visitante · Link Especial
               </h2>
               <p className="font-space text-[12px] text-on-surface-variant max-w-md leading-relaxed break-words">
                 Você tem{' '}
                 <strong className="text-secondary tabular-nums">
                   {formatBRL(player.bonusBalanceCents)}
                 </strong>{' '}
-                em Bônus de Boas-Vindas. Crie sua conta gratuita para salvar esse saldo, completar 7 dias distintos + 100% do rollover ou depositar via PIX.
+                liberados pelo link especial. Crie sua conta gratuita agora para salvar esse saldo e ganhar{' '}
+                <strong className="text-primary tabular-nums">+R$ 100,00 extras</strong> na hora!
               </p>
             </div>
           </div>
@@ -540,7 +470,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               }}
               className="flex-1 sm:flex-initial h-11 px-4 sm:px-5 rounded-xl bg-primary-container hover:bg-primary-fixed-dim text-on-primary font-space text-[12px] font-bold shadow-[0_6px_18px_rgba(225,29,72,0.4)] cursor-pointer whitespace-nowrap"
             >
-              Salvar Bônus & Criar Conta
+              Criar Conta (+R$ 100,00)
             </button>
           </div>
         </div>
@@ -558,16 +488,32 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
           <div className="p-3 sm:p-4 rounded-2xl bg-surface-container-low border border-secondary-container/40 flex flex-col gap-1 min-w-0 overflow-hidden">
             <span className="text-[10.5px] sm:text-[11px] font-space text-secondary font-semibold truncate">
-              Bônus de Boas-Vindas
+              Bônus Ativo
             </span>
             <span className="font-sora text-[14px] sm:text-[22px] font-extrabold text-secondary tabular-nums truncate">
               {formatBRL(player.bonusBalanceCents)}
             </span>
             <span className="text-[10.5px] sm:text-[11px] font-space text-outline tabular-nums leading-snug break-words">
-              {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · Rollover {rolloverPct}%
+              {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · {rolloverPct}% concluído
             </span>
           </div>
         </div>
+
+        {/* Subtle wagering progress bar (discreet, plain language, no BRL target before signup) */}
+        {player.bonusBalanceCents > 0 && (
+          <div className="px-3.5 py-2.5 rounded-2xl bg-surface-container-low/70 border border-outline-variant/60 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-space">
+              <span className="text-on-surface-variant">{simpleWageringInstruction}</span>
+              <span className="font-bold text-secondary tabular-nums shrink-0">{rolloverPct}%</span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-surface-container-lowest overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
+                style={{ width: `${rolloverPct}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         <button
           type="button"
@@ -656,44 +602,39 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </span>
           <span className="text-[10.5px] sm:text-[11px] font-space text-outline leading-snug break-words">
             {player.bonusBalanceCents > 0
-              ? 'Liberado após 7 dias distintos + 100% rollover'
+              ? 'Acompanhe abaixo o progresso para saque'
               : 'Ative 5X no seu depósito PIX'}
           </span>
         </div>
       </div>
 
-      {/* DYNAMIC ROLLOVER & 7-DAY PROGRESS CARD */}
-      <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex flex-col gap-3 overflow-hidden">
+      {/* SUBTLE WAGERING & 7-DAY PROGRESS BAR (DISCREET IN WALLET ONLY) */}
+      <div className="px-4 py-3 rounded-2xl bg-surface-container-low/80 border border-outline-variant/70 flex flex-col gap-2.5 overflow-hidden">
         <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
-            <span className="text-on-surface font-semibold">Meta de Rollover do Bônus:</span>
-            {rolloverTarget > 0 ? (
-              <span className="font-bold text-secondary tabular-nums">
-                {formatBRL(rolloverWagered)} / {formatBRL(rolloverTarget)} ({rolloverPct}%)
-              </span>
-            ) : (
-              <span className="font-bold text-secondary">100% Concluído</span>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] font-space">
+            <span className="text-on-surface-variant font-medium">
+              {simpleWageringInstruction}
+            </span>
+            <span className="font-bold text-secondary tabular-nums shrink-0">
+              {rolloverTarget > 0 ? `${rolloverPct}%` : 'Concluído'}
+            </span>
           </div>
-          <div className="w-full h-2.5 rounded-full bg-surface-container-lowest overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-surface-container-lowest overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
               style={{ width: `${rolloverPct}%` }}
             />
           </div>
-          <span className="text-[11px] font-space text-outline">
-            Peso de rollover por jogo: Fortune Tiger e Aviator 100% · Demais jogos 0%.
-          </span>
         </div>
 
-        <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/50 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px] font-space">
-            <span className="text-on-surface font-semibold">Frequência de 7 Dias Distintos:</span>
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/40 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] font-space">
+            <span className="text-on-surface-variant font-medium">Dias diferentes jogados:</span>
             <span className="font-bold text-secondary tabular-nums">
               {distinctDaysPlayed} / {REQUIRED_DAYS_FOR_WITHDRAWAL} dias ({daysPct}%)
             </span>
           </div>
-          <div className="w-full h-2.5 rounded-full bg-surface-container-lowest overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-surface-container-lowest overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-primary-container to-secondary-container rounded-full transition-all duration-300"
               style={{ width: `${daysPct}%` }}
@@ -720,7 +661,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               Depositar via PIX
             </span>
             <p className="font-space text-[12px] text-on-surface-variant break-words">
-              Ative o Multiplicador 5X e libere o acelerador de rollover na Trilha de 7 Dias.
+              Ative o Multiplicador 5X e receba bônus diários na Trilha de 7 Dias.
             </p>
           </div>
           <button
@@ -743,13 +684,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 Solicitar Saque
               </span>
               <span className="font-space text-[11px] font-bold text-secondary tabular-nums">
-                {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · {rolloverPct}% rollover
+                {distinctDaysPlayed}/{REQUIRED_DAYS_FOR_WITHDRAWAL} dias · {rolloverPct}% concluído
               </span>
             </div>
             <p className="font-space text-[12px] text-on-surface-variant break-words">
               {canWithdrawNow
                 ? `Saldo real disponível para saque imediato na chave ${player.pixKey || player.cpfMasked}.`
-                : 'Consulte o progresso dos 7 dias distintos e do rollover de 100% para liberar seu saque.'}
+                : 'Consulte seu progresso de dias jogados e jogadas restantes para liberar seu saque.'}
             </p>
           </div>
           <button
@@ -857,11 +798,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         })}
                         {' · '}
                         Saldo: {formatBRL(tx.balanceAfterCents)}
-                        {tx.type === 'withdrawal' && tx.status === 'pending' && (
-                          <span className="text-secondary font-semibold">
-                            {' · Pendente (até 30 min)'}
-                          </span>
-                        )}
                       </span>
                     </div>
                   </div>

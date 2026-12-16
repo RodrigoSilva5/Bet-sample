@@ -24,8 +24,9 @@ export default async function handler(req: Request): Promise<Response> {
     rolloverTargetCents: body.rolloverTargetCents,
     rolloverCurrentCents: body.rolloverCurrentCents,
     hasFirstDeposit: body.hasFirstDeposit,
-    daysElapsed: body.daysElapsed,
     depositCount: body.depositCount,
+    daysElapsed: body.daysElapsed,
+    distinctDaysPlayed: body.distinctDaysPlayed,
   });
 
   return Response.json(result.body, { status: result.status });

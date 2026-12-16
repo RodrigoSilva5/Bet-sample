@@ -15,8 +15,9 @@ export default async function handler(req: Request): Promise<Response> {
   const result = handleAeroCrashRound({
     userId: body.userId,
     hasFirstDeposit: body.hasFirstDeposit,
-    daysElapsed: body.daysElapsed,
     depositCount: body.depositCount,
+    daysElapsed: body.daysElapsed,
+    distinctDaysPlayed: body.distinctDaysPlayed,
   });
 
   return Response.json(result.body, { status: result.status });

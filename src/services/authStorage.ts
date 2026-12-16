@@ -1,13 +1,32 @@
-import { LedgerTransaction, PlayerState, TEST_ACCOUNT_USER_ID, UserAccount } from '../types/casino';
+import { LedgerTransaction, PlayerState, UserAccount } from '../types/casino';
 import {
+  BONUS_WAGERING_MULTIPLIER,
   createInitialWarmupStreak,
-  ensureTestAccountPlayerState,
+  GUEST_ENTRY_BONUS_CENTS,
   normalizeStreakForToday,
+  REGISTRATION_BONUS_CENTS,
 } from './warmupService';
 
 const ACCOUNTS_KEY = 'vortex_accounts_v1';
 const SESSION_KEY = 'vortex_session_v1';
 const GUEST_TRIAL_KEY = 'vortex_guest_trial_v1';
+const SPECIAL_LINK_WELCOME_SEEN_KEY = 'vortex_special_link_welcome_v1';
+
+export function hasSeenSpecialLinkWelcome(): boolean {
+  try {
+    return localStorage.getItem(SPECIAL_LINK_WELCOME_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markSpecialLinkWelcomeSeen(): void {
+  try {
+    localStorage.setItem(SPECIAL_LINK_WELCOME_SEEN_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const CYBER_AVATARS: { id: string; label: string; url: string }[] = [
   {
@@ -60,46 +79,76 @@ export const GUEST_PLAYER_STATE: PlayerState = {
   cpfMasked: '***.***.***-**',
   pixKey: '',
   realBalanceCents: 0,
-  bonusBalanceCents: 5000, // R$ 50,00 Bônus inicial de Boas-Vindas
+  bonusBalanceCents: GUEST_ENTRY_BONUS_CENTS, // R$ 50,00 automático via Link Especial
   soundEnabled: true,
   kycApproved: false,
   rolloverWageredCents: 0,
-  rolloverTargetCents: 25000, // 5x rollover transparente sobre o bônus inicial
+  rolloverTargetCents: GUEST_ENTRY_BONUS_CENTS * BONUS_WAGERING_MULTIPLIER, // 3x sobre o bônus inicial
   firstDepositClaimed: false,
+  depositCount: 0,
+  createdAt: Date.now(),
   withdrawAttempted: false,
   isGuestDemo: true,
   warmupStreak: createInitialWarmupStreak(),
 };
 
+function createGuestWelcomeTransaction(amountCents: number): LedgerTransaction {
+  return {
+    id: `bon_guest_${Date.now().toString(36)}`,
+    timestamp: Date.now(),
+    type: 'bonus',
+    game: 'Link Especial · Boas-Vindas',
+    amountCents,
+    balanceAfterCents: amountCents,
+    status: 'completed',
+  };
+}
+
 export function getGuestTrialState(): {
   player: PlayerState;
   transactions: LedgerTransaction[];
 } {
-  const now = Date.now();
   try {
     const raw = localStorage.getItem(GUEST_TRIAL_KEY);
     if (!raw) {
-      const freshPlayer: PlayerState = {
-        ...GUEST_PLAYER_STATE,
-        firstActivityAt: now,
-        depositCount: 0,
-        warmupStreak: createInitialWarmupStreak(),
-      };
       return {
-        player: freshPlayer,
-        transactions: [],
+        player: {
+          ...GUEST_PLAYER_STATE,
+          createdAt: Date.now(),
+          warmupStreak: createInitialWarmupStreak(),
+        },
+        transactions: [createGuestWelcomeTransaction(GUEST_ENTRY_BONUS_CENTS)],
       };
     }
     const parsed = JSON.parse(raw);
+    const parsedPlayer = parsed.player || {};
+    const parsedTarget = Number(parsedPlayer.rolloverTargetCents);
+    const parsedWagered = Number(parsedPlayer.rolloverWageredCents || 0);
+    const parsedBonus = Number(parsedPlayer.bonusBalanceCents ?? GUEST_ENTRY_BONUS_CENTS);
+    // Migrate untouched legacy 5x guest target (25000) to new 3x rule (15000)
+    const normalizedTarget =
+      parsedWagered === 0 && parsedBonus === GUEST_ENTRY_BONUS_CENTS && parsedTarget === 25000
+        ? GUEST_ENTRY_BONUS_CENTS * BONUS_WAGERING_MULTIPLIER
+        : Number.isFinite(parsedTarget)
+          ? parsedTarget
+          : GUEST_ENTRY_BONUS_CENTS * BONUS_WAGERING_MULTIPLIER;
+
     return {
       player: {
         ...GUEST_PLAYER_STATE,
-        ...(parsed.player || {}),
-        firstActivityAt: Number(parsed.player?.firstActivityAt) || now,
-        depositCount: Number(parsed.player?.depositCount) || 0,
+        ...parsedPlayer,
+        rolloverTargetCents: normalizedTarget,
         isGuestDemo: true,
-        withdrawAttempted: Boolean(parsed.player?.withdrawAttempted),
-        warmupStreak: normalizeStreakForToday(parsed.player?.warmupStreak),
+        depositCount: Number.isFinite(Number(parsedPlayer.depositCount))
+          ? Number(parsedPlayer.depositCount)
+          : parsedPlayer.firstDepositClaimed
+            ? 1
+            : 0,
+        createdAt: Number.isFinite(Number(parsedPlayer.createdAt))
+          ? Number(parsedPlayer.createdAt)
+          : Date.now(),
+        withdrawAttempted: Boolean(parsedPlayer.withdrawAttempted),
+        warmupStreak: normalizeStreakForToday(parsedPlayer.warmupStreak),
       },
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
     };
@@ -107,11 +156,10 @@ export function getGuestTrialState(): {
     return {
       player: {
         ...GUEST_PLAYER_STATE,
-        firstActivityAt: now,
-        depositCount: 0,
+        createdAt: Date.now(),
         warmupStreak: createInitialWarmupStreak(),
       },
-      transactions: [],
+      transactions: [createGuestWelcomeTransaction(GUEST_ENTRY_BONUS_CENTS)],
     };
   }
 }
@@ -254,15 +302,21 @@ export function getCurrentAccount(): UserAccount | null {
   const accounts = readAccounts();
   const match = accounts.find((acc) => acc.id === userId) || null;
   if (!match) return null;
-  const basePlayer: PlayerState = {
-    withdrawAttempted: false,
-    ...match.playerState,
-    warmupStreak: normalizeStreakForToday(match.playerState.warmupStreak),
-  };
   return {
     ...match,
-    playerState:
-      match.id === TEST_ACCOUNT_USER_ID ? ensureTestAccountPlayerState(basePlayer) : basePlayer,
+    playerState: {
+      withdrawAttempted: false,
+      ...match.playerState,
+      depositCount: Number.isFinite(Number(match.playerState.depositCount))
+        ? Number(match.playerState.depositCount)
+        : match.playerState.firstDepositClaimed
+          ? 1
+          : 0,
+      createdAt: Number.isFinite(Number(match.playerState.createdAt))
+        ? Number(match.playerState.createdAt)
+        : match.createdAt,
+      warmupStreak: normalizeStreakForToday(match.playerState.warmupStreak),
+    },
   };
 }
 
@@ -310,13 +364,23 @@ export function registerAccount(params: {
   const avatarUrl = CYBER_AVATARS[accounts.length % CYBER_AVATARS.length].url;
   const userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
-  // Migrate any guest welcome bonus & 7-day trail progress into the new account
+  // Migrate any guest welcome bonus & 7-day trail progress, and credit +R$ 100,00 registration bonus
   const seededBonus = params.guestSeed
     ? params.guestSeed.playerState.bonusBalanceCents + params.guestSeed.playerState.realBalanceCents
-    : 5000;
+    : GUEST_ENTRY_BONUS_CENTS;
   const seededWagered = params.guestSeed?.playerState.rolloverWageredCents || 0;
-  const seededTarget =
-    params.guestSeed?.playerState.rolloverTargetCents || Math.max(25000, seededBonus * 5);
+  const rawSeededTarget =
+    params.guestSeed?.playerState.rolloverTargetCents ??
+    seededBonus * BONUS_WAGERING_MULTIPLIER;
+  const normalizedGuestTarget =
+    seededWagered === 0 && seededBonus === GUEST_ENTRY_BONUS_CENTS && rawSeededTarget === 25000
+      ? GUEST_ENTRY_BONUS_CENTS * BONUS_WAGERING_MULTIPLIER
+      : rawSeededTarget;
+
+  const registrationBonusCents = REGISTRATION_BONUS_CENTS;
+  const totalBonusAfterReg = seededBonus + registrationBonusCents;
+  const totalTargetAfterReg =
+    normalizedGuestTarget + registrationBonusCents * BONUS_WAGERING_MULTIPLIER;
 
   const initialPlayerState: PlayerState = {
     name: cleanName,
@@ -326,33 +390,45 @@ export function registerAccount(params: {
     phoneDigits: phoneDigits || undefined,
     pixKey: formatCPFInput(cpfDigits),
     realBalanceCents: 0,
-    bonusBalanceCents: seededBonus,
+    bonusBalanceCents: totalBonusAfterReg,
     soundEnabled: params.guestSeed?.playerState.soundEnabled ?? true,
     kycApproved: true,
     rolloverWageredCents: seededWagered,
-    rolloverTargetCents: seededTarget,
+    rolloverTargetCents: totalTargetAfterReg,
     firstDepositClaimed: false,
     depositCount: 0,
-    firstActivityAt: params.guestSeed?.playerState.firstActivityAt || Date.now(),
+    createdAt: params.guestSeed?.playerState.createdAt || Date.now(),
     withdrawAttempted: params.guestSeed?.playerState.withdrawAttempted ?? false,
     isGuestDemo: false,
     warmupStreak: normalizeStreakForToday(params.guestSeed?.playerState.warmupStreak),
   };
 
-  const initialTransactions: LedgerTransaction[] =
+  const baseTransactions: LedgerTransaction[] =
     params.guestSeed && params.guestSeed.transactions.length > 0
-      ? params.guestSeed.transactions
+      ? [...params.guestSeed.transactions]
       : [
           {
             id: `bon_${Date.now().toString(36)}`,
-            timestamp: Date.now(),
+            timestamp: Date.now() - 1000,
             type: 'bonus',
-            game: 'Boas-Vindas',
+            game: 'Link Especial · Boas-Vindas',
             amountCents: seededBonus,
             balanceAfterCents: seededBonus,
             status: 'completed',
           },
         ];
+
+  const registrationBonusTx: LedgerTransaction = {
+    id: `bon_reg_${Date.now().toString(36)}`,
+    timestamp: Date.now(),
+    type: 'bonus',
+    game: 'Bônus de Cadastro',
+    amountCents: registrationBonusCents,
+    balanceAfterCents: totalBonusAfterReg,
+    status: 'completed',
+  };
+
+  const initialTransactions: LedgerTransaction[] = [registrationBonusTx, ...baseTransactions];
 
   const newAccount: UserAccount = {
     id: userId,
@@ -413,7 +489,7 @@ export function upsertServerTestAccount(serverAccount: UserAccount): UserAccount
   const resolvedAccount: UserAccount = existing
     ? {
         ...serverAccount,
-        playerState: ensureTestAccountPlayerState({
+        playerState: {
           ...serverAccount.playerState,
           ...existing.playerState,
           realBalanceCents: Math.max(
@@ -421,14 +497,11 @@ export function upsertServerTestAccount(serverAccount: UserAccount): UserAccount
             serverAccount.playerState.realBalanceCents
           ),
           bonusBalanceCents: existing.playerState.bonusBalanceCents,
-        }),
-        transactions:
-          existing.transactions.length > 0 ? existing.transactions : serverAccount.transactions,
+          warmupStreak: normalizeStreakForToday(existing.playerState.warmupStreak),
+        },
+        transactions: existing.transactions.length > 0 ? existing.transactions : serverAccount.transactions,
       }
-    : {
-        ...serverAccount,
-        playerState: ensureTestAccountPlayerState(serverAccount.playerState),
-      };
+    : serverAccount;
 
   const filtered = accounts.filter((acc) => acc.id !== serverAccount.id);
   writeAccounts([resolvedAccount, ...filtered]);

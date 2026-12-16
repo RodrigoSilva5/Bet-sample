@@ -1,20 +1,16 @@
 import crypto from 'node:crypto';
 import {
-  FLOOR_TARGET_RTP,
-  INITIAL_TARGET_RTP,
-  resolveDynamicRtpPolicy,
-  type RtpDecayInput,
-  VOLATILITY_PROFILE,
-} from './rtpPolicy.ts';
+  FLOOR_DAY7_RTP,
+  HIGH_VARIANCE_DRY_SPELL_CAP,
+  INITIAL_DAY1_RTP,
+  resolveDynamicRtpState,
+  RtpContextInput,
+} from '../src/utils/rtpPolicy.ts';
 
-// Baseline RTP constants (Dia 1 = 96%, piso Dia 7 / multi-depósito = 40%)
-export const TARGET_RTP = INITIAL_TARGET_RTP;
-export const POST_FIRST_DEPOSIT_RTP = 0.75;
-export const MIN_DECAY_RTP = FLOOR_TARGET_RTP;
-
-// Trava de 7 giros secos (boost após 5 derrotas, garantia máxima na 7ª derrota)
-export const DRY_SPELL_BOOST_AFTER = 5;
-export const DRY_SPELL_HARD_CAP = 7;
+// Linha de referência inicial (Dia 1 pré-depósito: 96%) e piso final (Dia 7 / 4+ depósitos: 40%)
+export const TARGET_RTP = INITIAL_DAY1_RTP;
+export const POST_FIRST_DEPOSIT_RTP = resolveDynamicRtpState({ hasFirstDeposit: true }).targetRtp;
+export const MIN_DECAY_RTP = FLOOR_DAY7_RTP;
 
 export type FortuneTigerSymbolId =
   | 'ORANGE'
@@ -79,9 +75,9 @@ export interface FortuneTigerSpinResult {
 
 /**
  * Tabela de multiplicadores por linha em relação ao valor apostado:
- * - Baixo pagamento: 0.4x a 0.8x (suprimidos na alta variância para concentrar em 15x-50x)
+ * - Baixo pagamento (ORANGE / FIRECRACKER): 0.4x a 0.8x
  * - Médios / Altos: 1.5x a 50x por linha
- * - Carta Misteriosa / Tela Cheia: 10x multiplicador global (Laranja 20x, Fogos 40x)
+ * - Carta Misteriosa / Tela Cheia: até 10x multiplicador global
  */
 export const SYMBOL_LINE_MULTIPLIERS: Record<
   Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK'>,
@@ -105,67 +101,97 @@ export const PAYLINES: [number, number, number][] = [
   [2, 1, 0], // Line 5: Diagonal bottom-left -> top-right
 ];
 
-// Fita virtual de Alta Variância: símbolos distribuídos para gerar longas sequências sem prêmio
-// intercaladas com picos de 15x a 50x (Lingote 20x, Tigre Wild 50x, Ruyi multi-linha, Carta 10x)
-const BASE_REEL_WEIGHTS: { id: Exclude<FortuneTigerSymbolId, 'BLANK'>; weight: number }[] = [
-  { id: 'ORANGE', weight: 270 },
-  { id: 'FIRECRACKER', weight: 235 },
-  { id: 'ENVELOPE', weight: 175 },
-  { id: 'POUCH', weight: 140 },
-  { id: 'RUYI', weight: 105 },
-  { id: 'INGOT', weight: 35 },
-  { id: 'WILD', weight: 18 },
-  { id: 'MYSTERY_CARD', weight: 22 },
-];
-const BASE_TOTAL_WEIGHT = BASE_REEL_WEIGHTS.reduce((acc, item) => acc + item.weight, 0);
+type ReelSymbolWeight = { id: Exclude<FortuneTigerSymbolId, 'BLANK'>; weight: number };
 
-const MYSTERY_FULL10_POOL: {
+// Fitas virtuais assimétricas por coluna (Alta Variância: ~84% giros sem prêmio, sem símbolos vazios)
+const BASE_COLUMN_WEIGHTS: [ReelSymbolWeight[], ReelSymbolWeight[], ReelSymbolWeight[]] = [
+  [
+    { id: 'ORANGE', weight: 350 },
+    { id: 'FIRECRACKER', weight: 115 },
+    { id: 'ENVELOPE', weight: 265 },
+    { id: 'POUCH', weight: 120 },
+    { id: 'RUYI', weight: 105 },
+    { id: 'INGOT', weight: 28 },
+    { id: 'WILD', weight: 5 },
+    { id: 'MYSTERY_CARD', weight: 12 },
+  ],
+  [
+    { id: 'ORANGE', weight: 115 },
+    { id: 'FIRECRACKER', weight: 350 },
+    { id: 'ENVELOPE', weight: 125 },
+    { id: 'POUCH', weight: 255 },
+    { id: 'RUYI', weight: 110 },
+    { id: 'INGOT', weight: 28 },
+    { id: 'WILD', weight: 5 },
+    { id: 'MYSTERY_CARD', weight: 12 },
+  ],
+  [
+    { id: 'ORANGE', weight: 215 },
+    { id: 'FIRECRACKER', weight: 215 },
+    { id: 'ENVELOPE', weight: 165 },
+    { id: 'POUCH', weight: 135 },
+    { id: 'RUYI', weight: 195 },
+    { id: 'INGOT', weight: 58 },
+    { id: 'WILD', weight: 5 },
+    { id: 'MYSTERY_CARD', weight: 12 },
+  ],
+];
+const BASE_COLUMN_TOTALS: [number, number, number] = [
+  BASE_COLUMN_WEIGHTS[0].reduce((acc, item) => acc + item.weight, 0),
+  BASE_COLUMN_WEIGHTS[1].reduce((acc, item) => acc + item.weight, 0),
+  BASE_COLUMN_WEIGHTS[2].reduce((acc, item) => acc + item.weight, 0),
+];
+
+// Fita de proteção após 10+ perdas consecutivas (antes do hard cap de 12 giros)
+const DRY_SPELL_REEL_WEIGHTS: ReelSymbolWeight[] = [
+  { id: 'ORANGE', weight: 470 },
+  { id: 'FIRECRACKER', weight: 260 },
+  { id: 'ENVELOPE', weight: 120 },
+  { id: 'POUCH', weight: 80 },
+  { id: 'RUYI', weight: 40 },
+  { id: 'INGOT', weight: 18 },
+  { id: 'WILD', weight: 12 },
+  { id: 'MYSTERY_CARD', weight: 0 },
+];
+const DRY_SPELL_TOTAL_WEIGHT = DRY_SPELL_REEL_WEIGHTS.reduce((acc, item) => acc + item.weight, 0);
+
+const MYSTERY_REVEAL_POOL: {
   id: Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK'>;
   weight: number;
 }[] = [
-  { id: 'ORANGE', weight: 65 }, // 0.4x * 5 * 10 = 20x
-  { id: 'FIRECRACKER', weight: 35 }, // 0.8x * 5 * 10 = 40x
+  { id: 'ORANGE', weight: 46 },
+  { id: 'FIRECRACKER', weight: 30 },
+  { id: 'ENVELOPE', weight: 12 },
+  { id: 'POUCH', weight: 7 },
+  { id: 'RUYI', weight: 4 },
+  { id: 'INGOT', weight: 1 },
+  { id: 'WILD', weight: 0 },
 ];
-const MYSTERY_FULL10_TOTAL = MYSTERY_FULL10_POOL.reduce((acc, item) => acc + item.weight, 0);
+const MYSTERY_REVEAL_TOTAL = MYSTERY_REVEAL_POOL.reduce((acc, item) => acc + item.weight, 0);
 
-const MYSTERY_SINGLE_POOL: {
-  id: Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK'>;
-  weight: number;
-}[] = [
-  { id: 'ORANGE', weight: 28 },
-  { id: 'FIRECRACKER', weight: 24 },
-  { id: 'ENVELOPE', weight: 16 },
-  { id: 'POUCH', weight: 12 },
-  { id: 'RUYI', weight: 10 },
-  { id: 'INGOT', weight: 7 },
-  { id: 'WILD', weight: 3 },
-];
-const MYSTERY_SINGLE_TOTAL = MYSTERY_SINGLE_POOL.reduce((acc, item) => acc + item.weight, 0);
-
-// Pool do recurso Tigre da Sorte calibrado para picos de 15x a 50x
+// Pool do Tigre da Sorte calibrado para picos esporádicos na faixa de 15x a 50x (σ ≈ 4,5w)
 const RESPIN_TARGET_POOL: {
   id: Exclude<FortuneTigerSymbolId, 'WILD' | 'MYSTERY_CARD' | 'BLANK'>;
   weight: number;
 }[] = [
-  { id: 'ORANGE', weight: 35 }, // Tela cheia 10x = 20x
-  { id: 'FIRECRACKER', weight: 30 }, // Tela cheia 10x = 40x
-  { id: 'RUYI', weight: 20 }, // 3-5 linhas = 15x-25x
-  { id: 'INGOT', weight: 15 }, // 1-2 linhas = 20x-40x
+  { id: 'ORANGE', weight: 16 },
+  { id: 'FIRECRACKER', weight: 42 },
+  { id: 'ENVELOPE', weight: 8 },
+  { id: 'POUCH', weight: 8 },
+  { id: 'RUYI', weight: 10 },
+  { id: 'INGOT', weight: 16 },
 ];
 const RESPIN_TARGET_WEIGHT = RESPIN_TARGET_POOL.reduce((acc, item) => acc + item.weight, 0);
 
-// Sem supressão de prêmios baixos para maximizar tempo de sessão (~70% secos, 1 prêmio a cada ~3 giros)
-const SMALL_WIN_SUPPRESS_PCT = 0;
+// Constantes calibradas por Monte Carlo (10M giros) para alinhar base + feature ao RTP alvo dinâmico (96% -> 40%)
+const CALIBRATED_BASE_RTP = 0.2775;
+const CALIBRATED_FEATURE_RTP = 7.38;
 
-// Constantes calibradas empiricamente para a matriz de alta variância moderada
-const CALIBRATED_BASE_RTP = 0.3700;
-const CALIBRATED_FEATURE_RTP = 15.0800;
-
-export function resolveTargetRtp(input: boolean | RtpDecayInput = false): number {
+export function resolveTargetRtp(input: boolean | RtpContextInput = false): number {
   if (typeof input === 'boolean') {
-    return resolveDynamicRtpPolicy({ hasFirstDeposit: input }).targetRtp;
+    return resolveDynamicRtpState({ hasFirstDeposit: input }).targetRtp;
   }
-  return resolveDynamicRtpPolicy(input).targetRtp;
+  return resolveDynamicRtpState(input).targetRtp;
 }
 
 export function getFeatureTriggerProbability(targetRtp = TARGET_RTP): number {
@@ -175,6 +201,9 @@ export function getFeatureTriggerProbability(targetRtp = TARGET_RTP): number {
     Math.max(0.01, CALIBRATED_FEATURE_RTP - CALIBRATED_BASE_RTP);
   return Math.max(0, Math.min(0.45, raw));
 }
+
+export const DRY_SPELL_BOOST_AFTER = 10;
+export const DRY_SPELL_HARD_CAP = HIGH_VARIANCE_DRY_SPELL_CAP;
 
 const activeUserSpinLocks = new Set<string>();
 const serverUserConsecutiveLosses = new Map<string, number>();
@@ -202,6 +231,26 @@ function pickFromWeights<T extends string>(
     roll -= item.weight;
   }
   return table[0].id;
+}
+
+function generateBaseMatrix(randInt: RandomIntFn): Matrix3x3 {
+  return [
+    [
+      pickFromWeights(BASE_COLUMN_WEIGHTS[0], BASE_COLUMN_TOTALS[0], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[0], BASE_COLUMN_TOTALS[0], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[0], BASE_COLUMN_TOTALS[0], randInt),
+    ],
+    [
+      pickFromWeights(BASE_COLUMN_WEIGHTS[1], BASE_COLUMN_TOTALS[1], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[1], BASE_COLUMN_TOTALS[1], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[1], BASE_COLUMN_TOTALS[1], randInt),
+    ],
+    [
+      pickFromWeights(BASE_COLUMN_WEIGHTS[2], BASE_COLUMN_TOTALS[2], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[2], BASE_COLUMN_TOTALS[2], randInt),
+      pickFromWeights(BASE_COLUMN_WEIGHTS[2], BASE_COLUMN_TOTALS[2], randInt),
+    ],
+  ];
 }
 
 function generateMatrixFromWeights(
@@ -236,67 +285,13 @@ function cloneMatrix(m: Matrix3x3): Matrix3x3 {
   ];
 }
 
-function breakWinningLinesOnMiddleColumn(matrix: Matrix3x3): void {
-  const candidates: Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK' | 'WILD'>[] = [
-    'ORANGE',
-    'FIRECRACKER',
-    'ENVELOPE',
-    'POUCH',
-    'RUYI',
-    'INGOT',
-  ];
-  for (let r = 0; r < 3; r++) {
-    const forbidden = new Set<FortuneTigerSymbolId>([
-      matrix[0][0],
-      matrix[0][1],
-      matrix[0][2],
-      matrix[2][0],
-      matrix[2][1],
-      matrix[2][2],
-    ]);
-    const safe = candidates.find((sym) => !forbidden.has(sym));
-    if (safe) {
-      matrix[1][r] = safe;
-    } else {
-      for (const sym of candidates) {
-        if (sym !== matrix[0][r] && sym !== matrix[2][r]) {
-          matrix[1][r] = sym;
-          break;
-        }
-      }
-    }
-  }
-}
-
-const RESCUE_SYMBOLS: {
-  id: Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK' | 'WILD'>;
-  weight: number;
-}[] = [
-  { id: 'ORANGE', weight: 60 },
-  { id: 'FIRECRACKER', weight: 30 },
-  { id: 'ENVELOPE', weight: 10 },
-];
-const RESCUE_TOTAL_WEIGHT = 100;
-
-function applyDrySpellRescueWin(matrix: Matrix3x3, randInt: RandomIntFn): void {
-  const winRow = randInt(0, 3);
-  const sym = pickFromWeights(RESCUE_SYMBOLS, RESCUE_TOTAL_WEIGHT, randInt);
-  const fillers: Exclude<FortuneTigerSymbolId, 'MYSTERY_CARD' | 'BLANK' | 'WILD'>[] = [
-    'POUCH',
-    'RUYI',
-    'INGOT',
-  ];
-  for (let r = 0; r < 3; r++) {
-    if (r === winRow) {
-      matrix[0][r] = sym;
-      matrix[1][r] = sym;
-      matrix[2][r] = sym;
-    } else {
-      matrix[0][r] = fillers[0];
-      matrix[1][r] = fillers[1];
-      matrix[2][r] = fillers[2];
-    }
-  }
+function injectDrySpellLowHit(matrix: Matrix3x3, randInt: RandomIntFn): void {
+  const lineIndex = randInt(0, PAYLINES.length);
+  const rows = PAYLINES[lineIndex];
+  const lowSym: FortuneTigerSymbolId = randInt(0, 100) < 78 ? 'ORANGE' : 'FIRECRACKER';
+  matrix[0][rows[0]] = lowSym;
+  matrix[1][rows[1]] = lowSym;
+  matrix[2][rows[2]] = lowSym;
 }
 
 function resolveMysteryCards(
@@ -328,10 +323,12 @@ function resolveMysteryCards(
     };
   }
 
-  const triggers10x = mysteryCells.length >= 2 && randInt(0, 100) < 12;
+  const triggers10x = mysteryCells.length >= 2 && randInt(0, 100) < 25;
   const revealedSymbol = triggers10x
-    ? pickFromWeights(MYSTERY_FULL10_POOL, MYSTERY_FULL10_TOTAL, randInt)
-    : pickFromWeights(MYSTERY_SINGLE_POOL, MYSTERY_SINGLE_TOTAL, randInt);
+    ? randInt(0, 100) < 62
+      ? 'ORANGE'
+      : 'FIRECRACKER'
+    : pickFromWeights(MYSTERY_REVEAL_POOL, MYSTERY_REVEAL_TOTAL, randInt);
   const resolved = cloneMatrix(initialMatrix);
 
   if (triggers10x) {
@@ -512,7 +509,18 @@ function generateTigreDaSorteFeature(
   finalMatrix: Matrix3x3;
 } {
   const targetSymbol = pickFromWeights(RESPIN_TARGET_POOL, RESPIN_TARGET_WEIGHT, randInt);
-  const maxCells = targetSymbol === 'INGOT' ? 6 : targetSymbol === 'RUYI' ? 8 : 9;
+  const maxLockedCells =
+    targetSymbol === 'INGOT'
+      ? 5
+      : targetSymbol === 'RUYI'
+        ? 7
+        : targetSymbol === 'ENVELOPE' || targetSymbol === 'POUCH'
+          ? 8
+          : 9;
+  const initialTargetPct = targetSymbol === 'ORANGE' || targetSymbol === 'FIRECRACKER' ? 28 : 20;
+  const respinTargetPct = targetSymbol === 'ORANGE' || targetSymbol === 'FIRECRACKER' ? 32 : 22;
+  const respinWildPct = targetSymbol === 'ORANGE' || targetSymbol === 'FIRECRACKER' ? 36 : 25;
+
   const lockedMask: boolean[][] = [
     [false, false, false],
     [false, false, false],
@@ -526,20 +534,28 @@ function generateTigreDaSorteFeature(
   ];
   const initialLockedCells: [number, number][] = [];
   let lockedCount = 0;
+  let wildCount = 0;
 
   for (let c = 0; c < 3; c++) {
     for (let r = 0; r < 3; r++) {
-      if (lockedCount >= maxCells) continue;
-      if (randInt(0, 100) < 30) {
+      if (lockedCount >= maxLockedCells) continue;
+      const roll = randInt(0, 100);
+      if (roll < initialTargetPct) {
         matrix[c][r] = targetSymbol;
         lockedMask[c][r] = true;
         lockedCount++;
+        if (collectSteps) initialLockedCells.push([c, r]);
+      } else if (roll < initialTargetPct + 2 && wildCount < 2) {
+        matrix[c][r] = 'WILD';
+        lockedMask[c][r] = true;
+        lockedCount++;
+        wildCount++;
         if (collectSteps) initialLockedCells.push([c, r]);
       }
     }
   }
 
-  while (lockedCount < 3) {
+  while (lockedCount < 2) {
     const rc = randInt(0, 3);
     const rr = randInt(0, 3);
     if (!lockedMask[rc][rr]) {
@@ -561,23 +577,28 @@ function generateTigreDaSorteFeature(
       ]
     : [];
 
-  const stepLockProb =
-    targetSymbol === 'ORANGE' || targetSymbol === 'FIRECRACKER'
-      ? 52
-      : targetSymbol === 'RUYI'
-        ? 35
-        : 22;
-
   for (let stepIdx = 0; stepIdx < 4; stepIdx++) {
     let addedCount = 0;
     const newlyLockedCells: [number, number][] = [];
     for (let c = 0; c < 3; c++) {
       for (let r = 0; r < 3; r++) {
         if (lockedMask[c][r]) continue;
-        if (lockedCount < maxCells && randInt(0, 100) < stepLockProb) {
+        if (lockedCount >= maxLockedCells) {
+          matrix[c][r] = 'BLANK';
+          continue;
+        }
+        const roll = randInt(0, 100);
+        if (roll < respinTargetPct) {
           matrix[c][r] = targetSymbol;
           lockedMask[c][r] = true;
           lockedCount++;
+          addedCount++;
+          if (collectSteps) newlyLockedCells.push([c, r]);
+        } else if (roll < respinWildPct && wildCount < 2) {
+          matrix[c][r] = 'WILD';
+          lockedMask[c][r] = true;
+          lockedCount++;
+          wildCount++;
           addedCount++;
           if (collectSteps) newlyLockedCells.push([c, r]);
         } else {
@@ -594,7 +615,7 @@ function generateTigreDaSorteFeature(
       });
     }
 
-    if (lockedCount >= maxCells || addedCount === 0) {
+    if (lockedCount >= maxLockedCells || addedCount === 0) {
       break;
     }
   }
@@ -664,26 +685,16 @@ export function executeFastSlotSpin(params: {
   if (triggerFeature) {
     matrix = generateTigreDaSorteFeature(randInt, false).finalMatrix;
   } else {
-    matrix = generateMatrixFromWeights(BASE_REEL_WEIGHTS, BASE_TOTAL_WEIGHT, randInt);
+    const boost = consecutiveLosses >= DRY_SPELL_BOOST_AFTER;
+    matrix = boost
+      ? generateMatrixFromWeights(DRY_SPELL_REEL_WEIGHTS, DRY_SPELL_TOTAL_WEIGHT, randInt)
+      : generateBaseMatrix(randInt);
     const mystery = resolveMysteryCards(matrix, randInt);
     matrix = mystery.resolvedMatrix;
     mysteryTriggered = mystery.mysteryReveal.triggered;
   }
 
   let evalFast = evaluatePaylinesFast(matrix, betCents);
-
-  // Supressão moderada de prêmios <15x apenas antes do limiar de boost (5 derrotas)
-  if (
-    !triggerFeature &&
-    consecutiveLosses < DRY_SPELL_BOOST_AFTER &&
-    evalFast.totalWinCents > 0 &&
-    evalFast.totalWinCents < betCents * 15
-  ) {
-    if (randInt(0, 100) < SMALL_WIN_SUPPRESS_PCT) {
-      breakWinningLinesOnMiddleColumn(matrix);
-      evalFast = evaluatePaylinesFast(matrix, betCents);
-    }
-  }
 
   if (
     params.targetRtp !== undefined &&
@@ -692,14 +703,18 @@ export function executeFastSlotSpin(params: {
   ) {
     const keepRatio = Math.max(0, Math.round((params.targetRtp / CALIBRATED_BASE_RTP) * 10000));
     if (randInt(0, 10000) >= keepRatio) {
-      breakWinningLinesOnMiddleColumn(matrix);
+      for (let r = 0; r < 3; r++) {
+        matrix[1][r] = r === 0 ? 'FIRECRACKER' : r === 1 ? 'ENVELOPE' : 'POUCH';
+        if (matrix[0][r] === matrix[1][r] || matrix[2][r] === matrix[1][r]) {
+          matrix[1][r] = matrix[0][r] === 'ORANGE' ? 'RUYI' : 'ORANGE';
+        }
+      }
       evalFast = evaluatePaylinesFast(matrix, betCents);
     }
   }
 
-  // Trava máxima de 7 giros secos: garante prêmio leve de respiro para manter sessão ativa
   if (consecutiveLosses >= DRY_SPELL_HARD_CAP && evalFast.totalWinCents === 0) {
-    applyDrySpellRescueWin(matrix, randInt);
+    injectDrySpellLowHit(matrix, randInt);
     evalFast = evaluatePaylinesFast(matrix, betCents);
   }
 
@@ -749,7 +764,10 @@ export function executePureSlotSpin(params: {
   const featureProbScaled = Math.round(getFeatureTriggerProbability(params.targetRtp) * 10000);
   const triggerFeature = randInt(0, 10000) < featureProbScaled;
 
-  let initialMatrix = generateMatrixFromWeights(BASE_REEL_WEIGHTS, BASE_TOTAL_WEIGHT, randInt);
+  const drySpellBoostApplied = params.consecutiveLosses >= DRY_SPELL_BOOST_AFTER;
+  let initialMatrix = drySpellBoostApplied
+    ? generateMatrixFromWeights(DRY_SPELL_REEL_WEIGHTS, DRY_SPELL_TOTAL_WEIGHT, randInt)
+    : generateBaseMatrix(randInt);
   let finalMatrix = cloneMatrix(initialMatrix);
 
   let tigreDaSorte: PureSpinCoreResult['tigreDaSorte'] = {
@@ -781,22 +799,6 @@ export function executePureSlotSpin(params: {
 
   let evalResult = evaluatePaylines(finalMatrix, params.betCents);
 
-  // Supressão moderada de prêmios <15x apenas antes do limiar de boost (5 derrotas)
-  if (
-    !triggerFeature &&
-    params.consecutiveLosses < DRY_SPELL_BOOST_AFTER &&
-    evalResult.totalWinCents > 0 &&
-    evalResult.totalWinCents < params.betCents * 15
-  ) {
-    if (randInt(0, 100) < SMALL_WIN_SUPPRESS_PCT) {
-      breakWinningLinesOnMiddleColumn(finalMatrix);
-      if (!mysteryReveal.triggered) {
-        initialMatrix = cloneMatrix(finalMatrix);
-      }
-      evalResult = evaluatePaylines(finalMatrix, params.betCents);
-    }
-  }
-
   if (
     params.targetRtp !== undefined &&
     params.targetRtp < CALIBRATED_BASE_RTP &&
@@ -805,7 +807,12 @@ export function executePureSlotSpin(params: {
   ) {
     const keepRatio = Math.max(0, Math.round((params.targetRtp / CALIBRATED_BASE_RTP) * 10000));
     if (randInt(0, 10000) >= keepRatio) {
-      breakWinningLinesOnMiddleColumn(finalMatrix);
+      for (let r = 0; r < 3; r++) {
+        finalMatrix[1][r] = r === 0 ? 'FIRECRACKER' : r === 1 ? 'ENVELOPE' : 'POUCH';
+        if (finalMatrix[0][r] === finalMatrix[1][r] || finalMatrix[2][r] === finalMatrix[1][r]) {
+          finalMatrix[1][r] = finalMatrix[0][r] === 'ORANGE' ? 'RUYI' : 'ORANGE';
+        }
+      }
       if (!mysteryReveal.triggered) {
         initialMatrix = cloneMatrix(finalMatrix);
       }
@@ -813,17 +820,26 @@ export function executePureSlotSpin(params: {
     }
   }
 
-  let drySpellBoostApplied = false;
   if (params.consecutiveLosses >= DRY_SPELL_HARD_CAP && evalResult.totalWinCents === 0) {
-    applyDrySpellRescueWin(finalMatrix, randInt);
-    if (tigreDaSorte.triggered) {
-      tigreDaSorte = { triggered: false, targetSymbol: null, steps: [] };
-      initialMatrix = cloneMatrix(finalMatrix);
-    } else if (!mysteryReveal.triggered) {
-      initialMatrix = cloneMatrix(finalMatrix);
+    if (triggerFeature && tigreDaSorte.targetSymbol && tigreDaSorte.steps.length > 0) {
+      const lineRows = PAYLINES[randInt(0, PAYLINES.length)];
+      const lastStep = tigreDaSorte.steps[tigreDaSorte.steps.length - 1];
+      for (let c = 0; c < 3; c++) {
+        const r = lineRows[c];
+        if (finalMatrix[c][r] === 'BLANK') {
+          finalMatrix[c][r] = tigreDaSorte.targetSymbol;
+          lastStep.matrix[c][r] = tigreDaSorte.targetSymbol;
+          lastStep.lockedMask[c][r] = true;
+          lastStep.newlyLockedCells.push([c, r]);
+        }
+      }
+    } else {
+      injectDrySpellLowHit(finalMatrix, randInt);
+      if (!mysteryReveal.triggered && !triggerFeature) {
+        initialMatrix = cloneMatrix(finalMatrix);
+      }
     }
     evalResult = evaluatePaylines(finalMatrix, params.betCents);
-    drySpellBoostApplied = evalResult.totalWinCents > 0;
   }
 
   const { winTier, tierLabel, isWinAnimation } = classifyWinTier(
@@ -865,8 +881,9 @@ export function handleFortuneTigerSpin(input: {
   rolloverTargetCents?: unknown;
   rolloverCurrentCents?: unknown;
   hasFirstDeposit?: unknown;
-  daysElapsed?: unknown;
   depositCount?: unknown;
+  daysElapsed?: unknown;
+  distinctDaysPlayed?: unknown;
 }): FortuneTigerSpinResult {
   const parsedBet = Number(input.betCents);
   const parsedAvailable = Number(input.availableBalanceCents);
@@ -915,13 +932,20 @@ export function handleFortuneTigerSpin(input: {
         ? Math.floor(incomingConsecutive)
         : serverUserConsecutiveLosses.get(userId) || 0;
 
-    const rtpPolicy = resolveDynamicRtpPolicy({
-      userId,
-      hasFirstDeposit: input.hasFirstDeposit,
-      daysElapsed: input.daysElapsed,
-      depositCount: input.depositCount,
+    const hasFirstDeposit = input.hasFirstDeposit === true || input.hasFirstDeposit === 'true';
+    const rtpState = resolveDynamicRtpState({
+      hasFirstDeposit,
+      depositCount: Number.isFinite(Number(input.depositCount))
+        ? Number(input.depositCount)
+        : undefined,
+      daysElapsed: Number.isFinite(Number(input.daysElapsed))
+        ? Number(input.daysElapsed)
+        : undefined,
+      distinctDaysPlayed: Number.isFinite(Number(input.distinctDaysPlayed))
+        ? Number(input.distinctDaysPlayed)
+        : undefined,
     });
-    const activeTargetRtp = rtpPolicy.targetRtp;
+    const activeTargetRtp = rtpState.targetRtp;
 
     const core = executePureSlotSpin({
       betCents: parsedBet,
@@ -1024,11 +1048,10 @@ export function handleFortuneTigerSpin(input: {
           round_id: roundId,
           seed_hash: seedHash,
           target_rtp: activeTargetRtp,
-          decay_stage: rtpPolicy.effectiveStage,
-          days_elapsed: rtpPolicy.daysElapsed,
-          deposit_count: rtpPolicy.depositCount,
-          volatility_profile: VOLATILITY_PROFILE,
-          post_first_deposit_active: rtpPolicy.hasFirstDeposit,
+          rtp_step: rtpState.effectiveStep,
+          days_counted: rtpState.dayComponent,
+          deposit_count: rtpState.depositCount,
+          post_first_deposit_active: rtpState.postFirstDepositActive,
           timestamp,
         },
       },
