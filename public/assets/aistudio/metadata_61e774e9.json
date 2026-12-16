@@ -1,0 +1,6 @@
+{
+  "name": "Xmas Guardians Megaways",
+  "description": "Clone mobile em português de Xmas Guardians Megaways com até 117.649 maneiras de ganhar, cascatas, wilds multiplicadores, rodadas grátis e áudio natalino.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -6,6 +6,7 @@ import { HomeLobby } from './components/HomeLobby';
 import { MenuDrawer } from './components/MenuDrawer';
 import { CrashArena } from './components/CrashArena';
 import { SlotGame } from './components/SlotGame';
+import { XmasGuardiansGame } from './components/XmasGuardiansGame';
 import { WalletView } from './components/WalletView';
 import { DepositModal } from './components/DepositModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
@@ -638,6 +639,7 @@ export default function App() {
       if (
         logItem?.type === 'win' &&
         logItem.game !== 'Fortune Tiger' &&
+        logItem.game !== 'Xmas Guardians Megaways' &&
         logItem.game !== 'Aviator' &&
         logItem.game !== 'Crash Live'
       ) {
@@ -860,6 +862,11 @@ export default function App() {
       setActiveTab('slots');
       return;
     }
+    if (gameId === 'xmas-guardians') {
+      setActiveGame('xmas-guardians');
+      setActiveTab('slots');
+      return;
+    }
 
     const lockedNames: Record<string, string> = {
       'fortune-rabbit': 'Fortune Rabbit',
@@ -870,7 +877,7 @@ export default function App() {
     showToast({
       type: 'info',
       title: `${title} · Em Breve`,
-      message: 'Jogo em manutenção no momento. Jogue Fortune Tiger ou Aviator agora!',
+      message: 'Jogo em manutenção no momento. Jogue Fortune Tiger, Xmas Guardians ou Aviator agora!',
       actionLabel: 'Jogar Aviator',
       onAction: () => {
         setActiveGame('crash');
@@ -896,15 +903,18 @@ export default function App() {
     }
   };
 
+  const isXmasView = activeGame === 'xmas-guardians';
+
   const isSlotView =
     (activeTab === 'slots' || activeGame === 'slot' || activeGame === 'fortune-tiger') &&
     activeGame !== 'crash' &&
-    activeGame !== 'aviator';
+    activeGame !== 'aviator' &&
+    !isXmasView;
 
   const isCrashView =
     activeTab === 'crash' || activeGame === 'crash' || activeGame === 'aviator';
 
-  const isFullscreenGame = isSlotView || isCrashView;
+  const isFullscreenGame = isSlotView || isCrashView || isXmasView;
 
   useEffect(() => {
     if (!isFullscreenGame) return;
@@ -1111,6 +1121,52 @@ export default function App() {
             />
           ) : null}
 
+          {isXmasView ? (
+            <XmasGuardiansGame
+              player={gamePlayer}
+              getSpinContext={(): SpinContextSnapshot => {
+                const p = playerRef.current;
+                const active = telemetryRef.current.activeSession;
+                const depCount = Number.isFinite(Number(p.depositCount))
+                  ? Number(p.depositCount)
+                  : p.firstDepositClaimed
+                    ? 1
+                    : 0;
+                return {
+                  userId: currentAccount?.id || 'guest',
+                  consecutiveLosses: active.consecutiveLosses,
+                  sessionNetCents: active.sessionNetCents,
+                  spinVelocity: computeSpinVelocityPerMin(active.spinTimestamps),
+                  rolloverTargetCents: p.rolloverTargetCents || 0,
+                  rolloverCurrentCents: p.rolloverWageredCents || 0,
+                  withdrawableBalanceCents: p.realBalanceCents,
+                  lockedBalanceCents: p.bonusBalanceCents,
+                  hasFirstDeposit: Boolean(p.firstDepositClaimed),
+                  depositCount: depCount,
+                  daysElapsed: computeDaysElapsedFromTimestamps(
+                    p.createdAt || currentAccount?.createdAt
+                  ),
+                  distinctDaysPlayed: Math.max(1, getDistinctDaysPlayed(p.warmupStreak)),
+                };
+              }}
+              onSpinCompleted={(response: SpinApiResponse) => {
+                setTelemetry((prev) => recordSpinTelemetry(prev, response));
+              }}
+              onUpdateBalance={handleUpdateBalance}
+              onRequireDeposit={handleRequireDeposit}
+              onToggleSound={(enabled) => {
+                setPlayer((prev) =>
+                  prev.soundEnabled === enabled ? prev : { ...prev, soundEnabled: enabled }
+                );
+              }}
+              onExit={() => {
+                sound.playClick();
+                setActiveGame(null);
+                setActiveTab('home');
+              }}
+            />
+          ) : null}
+
           {activeTab === 'wallet' && (
             <WalletView
               isAuthenticated={isAuthenticated}
@@ -1156,6 +1212,13 @@ export default function App() {
                     desc: '5 linhas de pagamento + Carta da Sorte até 10x',
                     meta: 'Slots Populares · Jackpot 2.500x',
                     icon: 'casino',
+                  },
+                  {
+                    id: 'xmas-guardians' as GameId,
+                    name: 'Xmas Guardians Megaways',
+                    desc: 'Até 117.649 formas + Cascata + Comprar Bônus',
+                    meta: 'Megaways™ · Jackpot 10.000x',
+                    icon: 'ac_unit',
                   },
                   {
                     id: 'crash' as GameId,

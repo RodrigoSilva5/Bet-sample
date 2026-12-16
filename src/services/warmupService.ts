@@ -120,6 +120,8 @@ export const GAME_ROLLOVER_WEIGHTS: Record<string, number> = {
   'Fortune Tiger': 1.0,
   'fortune-tiger': 1.0,
   slot: 1.0,
+  'Xmas Guardians Megaways': 1.0,
+  'xmas-guardians': 1.0,
   Aviator: 1.0,
   aviator: 1.0,
   Crash: 1.0,
@@ -146,6 +148,8 @@ export function getGameRolloverWeight(gameName?: string): number {
   if (
     normalized === 'fortune tiger' ||
     normalized === 'fortune-tiger' ||
+    normalized === 'xmas guardians megaways' ||
+    normalized === 'xmas-guardians' ||
     normalized === 'aviator' ||
     normalized === 'crash' ||
     normalized === 'crash live'

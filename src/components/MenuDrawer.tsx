@@ -52,6 +52,12 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
       onClick: () => onSelectGame('slot'),
     },
     {
+      label: 'Xmas Guardians',
+      icon: 'ac_unit',
+      badge: 'Novo',
+      onClick: () => onSelectGame('xmas-guardians'),
+    },
+    {
       label: 'Fortune Rabbit',
       icon: 'cruelty_free',
       badge: 'Em Breve',

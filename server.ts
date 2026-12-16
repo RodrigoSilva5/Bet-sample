@@ -236,6 +236,12 @@ async function startServer() {
       maxAge: '1d',
     })
   );
+  app.use(
+    '/assets/xmas-guardians',
+    express.static(path.resolve(__dirname, 'public/assets/xmas-guardians'), {
+      maxAge: '1h',
+    })
+  );
 
   if (!IS_PROD) {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';

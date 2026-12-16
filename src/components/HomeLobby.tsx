@@ -11,6 +11,7 @@ import casinoShortcutImg from '../assets/images/shortcut_casino_gold_17969536574
 import aviatorImg from '../assets/images/card_aviator_crash_1795706802554.jpg';
 import minesGemsImg from '../assets/images/card_mines_gems_1795706803650.jpg';
 import specialLinkGoldBgImg from '../assets/images/special_link_gold_bg_1797443638875.jpg';
+import { XMAS_ASSET_PATHS, XmasLogo } from '../games/xmas-guardians/XmasArtwork';
 import { preloadFortuneTigerAssets } from '../game/AssetProcessor';
 import {
   GUEST_FLASH_FIRST_BET_BONUS_CENTS,
@@ -60,7 +61,7 @@ interface HeroSlide {
   subtitle: string;
   image: string;
   primaryCta: string;
-  primaryAction: 'slot' | 'crash';
+  primaryAction: 'slot' | 'crash' | 'xmas-guardians';
 }
 
 const HERO_SLIDES: HeroSlide[] = [
@@ -70,10 +71,21 @@ const HERO_SLIDES: HeroSlide[] = [
     kicker: 'Bônus Ativo · Jogue Sem Cadastro Longo',
     headline: 'Você ganhou R$ 50,00 para jogar grátis agora!',
     subtitle:
-      'Seu link especial liberou R$ 50,00 no Fortune Tiger e Aviator. Crie sua conta grátis depois para ganhar +R$ 100,00 extras.',
+      'Seu link especial liberou R$ 50,00 no Fortune Tiger, Xmas Guardians e Aviator. Crie sua conta grátis depois para ganhar +R$ 100,00 extras.',
     image: heroTigerGoldImg,
     primaryCta: 'Jogar Agora Grátis',
     primaryAction: 'slot',
+  },
+  {
+    id: 'xmas-guardians-showcase',
+    multiplierBadge: '117.649 WAYS',
+    kicker: 'Lançamento Exclusivo · Cascata & Super Scatter',
+    headline: 'Xmas Guardians Megaways™ até 10.000x!',
+    subtitle:
+      'Até 117.649 formas de ganhar, Comprar Bônus com Super Rodadas e Apostas Especiais em tempo real.',
+    image: XMAS_ASSET_PATHS.guardiansIntroHeader,
+    primaryCta: 'Jogar Xmas Guardians',
+    primaryAction: 'xmas-guardians',
   },
   {
     id: 'fortune-tiger-showcase',
@@ -133,6 +145,7 @@ interface ShowcaseSlotCard {
   accentGradient: string;
   isTigerIcon?: boolean;
   isAviatorIcon?: boolean;
+  isXmasBadge?: boolean;
   comingSoon?: boolean;
 }
 
@@ -146,6 +159,18 @@ const SHOWCASE_GAMES: ShowcaseSlotCard[] = [
     image: '/assets/aistudio/1796952902726_fc99cee7.png',
     accentGradient: 'from-[#b45309]/90 via-transparent to-transparent',
     isTigerIcon: true,
+  },
+  {
+    id: 'xmas-guardians-showcase',
+    targetGameId: 'xmas-guardians',
+    title: 'XMAS GUARDIANS',
+    subTitle: 'MEGAWAYS™',
+    provider: '89R SLOTS',
+    playersOnline: 284,
+    image: '',
+    badgeText: '10.000X',
+    accentGradient: 'from-[#0e7490]/90 via-transparent to-transparent',
+    isXmasBadge: true,
   },
   {
     id: 'aviator-showcase',
@@ -191,6 +216,7 @@ interface LobbyGameCard {
   image?: string;
   isIconBadge?: boolean;
   isAviatorBadge?: boolean;
+  isXmasBadge?: boolean;
   playersCount: number;
   fallbackIcon: string;
   comingSoon?: boolean;
@@ -208,6 +234,17 @@ const LOBBY_GAMES: LobbyGameCard[] = [
     isIconBadge: true,
     playersCount: 158,
     fallbackIcon: 'casino',
+  },
+  {
+    id: 'xmas-guardians',
+    title: 'Xmas Guardians Megaways',
+    provider: '89R Slots · Megaways',
+    highlight: 'Até 10.000x · Comprar Bônus & Cascata',
+    category: 'slots',
+    ctaLabel: 'Jogar Agora',
+    isXmasBadge: true,
+    playersCount: 284,
+    fallbackIcon: 'ac_unit',
   },
   {
     id: 'fortune-rabbit',
@@ -836,6 +873,31 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                         </div>
                       </div>
                     </>
+                  ) : card.isXmasBadge ? (
+                    <>
+                      <img
+                        src={XMAS_ASSET_PATHS.bgBaseStreet}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+                      />
+                      <img
+                        src={XMAS_ASSET_PATHS.guardiansIntroHeader}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-x-0 top-0 w-full h-[54%] object-cover object-top pointer-events-none select-none"
+                      />
+                      <div className="absolute inset-0 flex flex-col items-center justify-end pb-2 sm:pb-3 px-1 pointer-events-none bg-gradient-to-t from-[#090d16]/95 via-[#090d16]/25 to-transparent">
+                        <div className="group-hover:scale-105 transition-transform duration-300 flex items-center justify-center">
+                          <XmasLogo size="sm" className="w-[82px] sm:w-[118px]" />
+                        </div>
+                        <span className="mt-0.5 font-space text-[6.5px] sm:text-[9px] font-bold tracking-wider uppercase text-amber-300 leading-none">
+                          MEGAWAYS™ · NOVO
+                        </span>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <img
@@ -1039,6 +1101,26 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                           </div>
                         </div>
                       </>
+                    ) : game.isXmasBadge ? (
+                      <>
+                        <img
+                          src={XMAS_ASSET_PATHS.bgBaseStreet}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+                        />
+                        <img
+                          src={XMAS_ASSET_PATHS.guardiansIntroHeader}
+                          alt={game.title}
+                          referrerPolicy="no-referrer"
+                          className="relative z-0 w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/85 via-transparent to-transparent pointer-events-none" />
+                        <div className="absolute bottom-2 inset-x-0 z-10 flex items-center justify-center group-hover:scale-105 transition-transform duration-300 pointer-events-none">
+                          <XmasLogo size="sm" className="w-[105px] sm:w-[126px]" />
+                        </div>
+                      </>
                     ) : hasImage ? (
                       <img
                         src={game.image}
@@ -1058,7 +1140,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     )}
                     <div
                       className={`absolute inset-0 bg-gradient-to-t ${
-                        game.isIconBadge || game.isAviatorBadge
+                        game.isIconBadge || game.isAviatorBadge || game.isXmasBadge
                           ? 'from-surface-container-lowest/35'
                           : 'from-surface-container-lowest/90'
                       } via-transparent to-transparent pointer-events-none`}

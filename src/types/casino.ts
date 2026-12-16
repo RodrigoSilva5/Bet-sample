@@ -8,6 +8,7 @@ export type GameId =
   | 'spaceman'
   | 'aviator'
   | 'fortune-tiger'
+  | 'xmas-guardians'
   | 'fortune-rabbit'
   | 'gates-olympus'
   | 'plinko';
