@@ -20,6 +20,8 @@ import {
 import {
   GuardiansTopScene,
   MegawaysRibbon,
+  preloadXmasCoreAssets,
+  preloadXmasSecondaryAssets,
   SnowfallOverlay,
   XMAS_ASSET_PATHS,
   XmasSymbolArt,
@@ -153,24 +155,37 @@ export const XmasGuardiansGame: React.FC<XmasGuardiansGameProps> = ({
     xmasAudio.setMuted(!player.soundEnabled);
   }, [player.soundEnabled]);
 
-  // Splash progress animation
+  // Real asset preloading during splash so intro/grid/symbols render immediately without pop-in
   useEffect(() => {
     if (phase !== 'splash') return;
-    const t1 = window.setTimeout(() => setSplashProgress(55), 180);
-    const t2 = window.setTimeout(() => setSplashProgress(100), 520);
-    const t3 = window.setTimeout(() => {
+    let cancelled = false;
+    const minWaitPromise = sleep(380);
+    const maxWaitPromise = sleep(2600);
+    const preloadPromise = preloadXmasCoreAssets((pct) => {
+      if (!cancelled) {
+        setSplashProgress((prev) => Math.max(prev, Math.min(98, pct)));
+      }
+    });
+
+    Promise.race([Promise.all([preloadPromise, minWaitPromise]), maxWaitPromise]).then(() => {
+      if (cancelled) return;
+      setSplashProgress(100);
+      preloadXmasSecondaryAssets();
       let skip = false;
       try {
         skip = window.localStorage.getItem(SKIP_INTRO_KEY) === '1';
       } catch {
         skip = false;
       }
-      setPhase(skip ? 'playing' : 'intro');
-    }, 880);
+      window.setTimeout(() => {
+        if (!cancelled) {
+          setPhase(skip ? 'playing' : 'intro');
+        }
+      }, 120);
+    });
+
     return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
+      cancelled = true;
     };
   }, [phase]);
 

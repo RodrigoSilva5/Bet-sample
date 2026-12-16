@@ -99,13 +99,13 @@ function drawCompositeBiplane(
   ctx.translate(-704, -370);
 
   // 1. Wind & snow contrail ribbon trailing behind biplane in flight (AST-004)
-  if (isFlying) {
+  if (isFlying && assets.windMain) {
     const pulse = 0.65 + 0.25 * Math.sin(flightTime * 9);
     ctx.save();
     ctx.globalAlpha = pulse;
     ctx.drawImage(assets.windMain, -360, 145, 760, 390);
     ctx.globalAlpha = 0.45 + 0.2 * Math.cos(flightTime * 11);
-    const wisp = assets.windWisps[Math.floor(flightTime * 6) % assets.windWisps.length];
+    const wisp = assets.windWisps[Math.floor(flightTime * 6) % Math.max(1, assets.windWisps.length)];
     if (wisp) {
       ctx.drawImage(wisp, -140, 175, 420, 290);
     }
@@ -113,9 +113,11 @@ function drawCompositeBiplane(
   }
 
   // 2. Pilot seated inside open rear cockpit with wind bobbing in flight (AST-002)
-  const pilotScale = 0.255;
-  const pilotW = (assets.pilot.naturalWidth || 1024) * pilotScale;
-  const pilotH = (assets.pilot.naturalHeight || 1024) * pilotScale;
+  const pilotNaturalW = assets.pilot.naturalWidth || 1024;
+  const pilotNaturalH = assets.pilot.naturalHeight || 1024;
+  const pilotScale = 0.255 * (1024 / pilotNaturalW);
+  const pilotW = pilotNaturalW * pilotScale;
+  const pilotH = pilotNaturalH * pilotScale;
   const pilotX = 720 - pilotW * 0.455;
   const pilotBaseY = 326 - pilotH * (749 / 1024);
   const pilotWindY = isFlying ? Math.sin(flightTime * 8.5) * 3.5 : 0;
@@ -131,9 +133,9 @@ function drawCompositeBiplane(
   ctx.drawImage(assets.biplane, 0, 0, 1408, 704);
 
   // 4. Spinning 4-frame nose propeller aligned over spinner tip (AST-003)
-  const propFrame = assets.propFrames[propFrameIdx % assets.propFrames.length];
+  const propFrame = assets.propFrames[propFrameIdx % Math.max(1, assets.propFrames.length)];
   if (propFrame) {
-    const propScale = 0.49;
+    const propScale = 0.49 * (352 / Math.max(1, propFrame.width));
     const pw = propFrame.width * propScale;
     const ph = propFrame.height * propScale;
     ctx.drawImage(propFrame, 1230 - pw * (190 / 352), 352 - ph * 0.5, pw, ph);
@@ -185,7 +187,9 @@ export const AviatorCanvas: React.FC<AviatorCanvasProps> = ({
 
   useEffect(() => {
     let active = true;
-    loadAeroAssets()
+    loadAeroAssets((progressiveAssets) => {
+      if (active) assetsRef.current = progressiveAssets;
+    })
       .then((loaded) => {
         if (active) assetsRef.current = loaded;
       })
@@ -350,7 +354,7 @@ export const AviatorCanvas: React.FC<AviatorCanvasProps> = ({
       ctx.arc(moonX, moonY, moonSize * 0.85, 0, Math.PI * 2);
       ctx.fill();
 
-      if (assets) {
+      if (assets && assets.moon) {
         const drawMoonW = moonSize * 1.18;
         ctx.save();
         ctx.globalAlpha = 0.94;
@@ -366,41 +370,47 @@ export const AviatorCanvas: React.FC<AviatorCanvasProps> = ({
 
       // 4. Parallax Snowy Mountains Far (008) & Mid (009)
       if (assets) {
-        drawTiledLayer(
-          ctx,
-          assets.mountainsFar,
-          assets.mountainsFar.width,
-          assets.mountainsFar.height,
-          w,
-          h * 0.41,
-          h * 0.52,
-          world.scrollFar * dpr,
-          0.92
-        );
-        drawTiledLayer(
-          ctx,
-          assets.mountainsMid,
-          assets.mountainsMid.width,
-          assets.mountainsMid.height,
-          w,
-          h * 0.45,
-          h * 0.52,
-          world.scrollMid * dpr,
-          0.95
-        );
+        if (assets.mountainsFar) {
+          drawTiledLayer(
+            ctx,
+            assets.mountainsFar,
+            assets.mountainsFar.width,
+            assets.mountainsFar.height,
+            w,
+            h * 0.41,
+            h * 0.52,
+            world.scrollFar * dpr,
+            0.92
+          );
+        }
+        if (assets.mountainsMid) {
+          drawTiledLayer(
+            ctx,
+            assets.mountainsMid,
+            assets.mountainsMid.width,
+            assets.mountainsMid.height,
+            w,
+            h * 0.45,
+            h * 0.52,
+            world.scrollMid * dpr,
+            0.95
+          );
+        }
 
         // Background subtle pine treeline behind cliff horizon
-        drawTiledLayer(
-          ctx,
-          assets.forest,
-          assets.forest.width,
-          assets.forest.height,
-          w,
-          h * 0.5,
-          h * 0.42,
-          world.scrollForest * 0.65 * dpr,
-          0.65
-        );
+        if (assets.forest) {
+          drawTiledLayer(
+            ctx,
+            assets.forest,
+            assets.forest.width,
+            assets.forest.height,
+            w,
+            h * 0.5,
+            h * 0.42,
+            world.scrollForest * 0.65 * dpr,
+            0.65
+          );
+        }
       }
 
       // 5. Cliff Runway (011) + Amber String Lights Fence (012)
@@ -420,17 +430,19 @@ export const AviatorCanvas: React.FC<AviatorCanvasProps> = ({
 
       if (assets) {
         // Dark foreground pine forest below the runway & horizon (matching print1/print2)
-        drawTiledLayer(
-          ctx,
-          assets.forest,
-          assets.forest.width,
-          assets.forest.height,
-          w,
-          h * 0.64,
-          h * 0.42,
-          world.scrollForest * dpr,
-          0.9
-        );
+        if (assets.forest) {
+          drawTiledLayer(
+            ctx,
+            assets.forest,
+            assets.forest.width,
+            assets.forest.height,
+            w,
+            h * 0.64,
+            h * 0.42,
+            world.scrollForest * dpr,
+            0.9
+          );
+        }
 
         // Position cliff so right edge starts slightly off-screen right (~1.16 * w) when parked
         // and passes smoothly underneath climbing plane nose at ~1.20x (like print2)
@@ -446,19 +458,23 @@ export const AviatorCanvas: React.FC<AviatorCanvasProps> = ({
           // Seamlessly extend snow plateau + string-light fence leftward across wide screens
           let extX = cliffX - cliffW * 0.68;
           while (extX + cliffW > 0) {
-            ctx.save();
-            ctx.globalAlpha = lightPulse;
-            ctx.drawImage(assets.lightsFence, extX + cliffW * 0.02, fenceDestY, fenceW, fenceH);
-            ctx.restore();
+            if (assets.lightsFence) {
+              ctx.save();
+              ctx.globalAlpha = lightPulse;
+              ctx.drawImage(assets.lightsFence, extX + cliffW * 0.02, fenceDestY, fenceW, fenceH);
+              ctx.restore();
+            }
             ctx.drawImage(assets.cliffRunway, extX, cliffDestY, cliffW, cliffH);
             extX -= cliffW * 0.68;
           }
 
           // Main right-side fence with warm pulsing amber string lights (AST-012)
-          ctx.save();
-          ctx.globalAlpha = lightPulse;
-          ctx.drawImage(assets.lightsFence, cliffX + cliffW * 0.02, fenceDestY, fenceW, fenceH);
-          ctx.restore();
+          if (assets.lightsFence) {
+            ctx.save();
+            ctx.globalAlpha = lightPulse;
+            ctx.drawImage(assets.lightsFence, cliffX + cliffW * 0.02, fenceDestY, fenceW, fenceH);
+            ctx.restore();
+          }
 
           // Main snowy rocky cliff edge (AST-011)
           ctx.drawImage(assets.cliffRunway, cliffX, cliffDestY, cliffW, cliffH);

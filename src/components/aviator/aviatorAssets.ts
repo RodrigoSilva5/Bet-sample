@@ -1,50 +1,72 @@
 export interface AeroAssets {
   sky: HTMLImageElement;
-  moon: HTMLImageElement;
   biplane: HTMLImageElement;
   pilot: HTMLImageElement;
   propFrames: HTMLCanvasElement[];
-  windMain: HTMLCanvasElement;
+  cliffRunway: HTMLImageElement;
+  moon: HTMLImageElement | null;
+  windMain: HTMLCanvasElement | null;
   windWisps: HTMLCanvasElement[];
   snowParticles: HTMLCanvasElement[];
   sparkles: HTMLCanvasElement[];
-  mountainsFar: HTMLCanvasElement;
-  mountainsMid: HTMLCanvasElement;
-  forest: HTMLCanvasElement;
-  cliffRunway: HTMLImageElement;
-  lightsFence: HTMLImageElement;
+  mountainsFar: HTMLCanvasElement | null;
+  mountainsMid: HTMLCanvasElement | null;
+  forest: HTMLCanvasElement | null;
+  lightsFence: HTMLImageElement | null;
 }
 
 const ASSET_PATHS = {
-  biplane: '/assets/aistudio/001_62c506b8.png',
-  pilot: '/assets/aistudio/002_9d61318b.png',
-  propSheet: '/assets/aistudio/003_7f423e94.png',
-  windSheet: '/assets/aistudio/004_0e218a5c.png',
-  sky: '/assets/aistudio/005_29aef6cc.jpeg',
-  moon: '/assets/aistudio/006_df3a3659.png',
-  snowSheet: '/assets/aistudio/007_42cebfe6.jpeg',
-  mountainsFar: '/assets/aistudio/008_90226614.jpeg',
-  mountainsMid: '/assets/aistudio/009_0494bc1c.jpeg',
-  forest: '/assets/aistudio/010_9c52eff4.jpeg',
-  cliffRunway: '/assets/aistudio/011_33529fb7.png',
-  lightsFence: '/assets/aistudio/012_854fa81d.png',
+  biplane: '/assets/aviator-opt/biplane.webp',
+  pilot: '/assets/aviator-opt/pilot.webp',
+  propSheet: '/assets/aviator-opt/prop_sheet.webp',
+  windSheet: '/assets/aviator-opt/wind_sheet.webp',
+  sky: '/assets/aviator-opt/sky.webp',
+  moon: '/assets/aviator-opt/moon.webp',
+  snowSheet: '/assets/aviator-opt/snow_sheet.webp',
+  mountainsFar: '/assets/aviator-opt/mountains_far.webp',
+  mountainsMid: '/assets/aviator-opt/mountains_mid.webp',
+  forest: '/assets/aviator-opt/forest.webp',
+  cliffRunway: '/assets/aviator-opt/cliff_runway.webp',
+  lightsFence: '/assets/aviator-opt/lights_fence.webp',
 } as const;
 
 let cachedPromise: Promise<AeroAssets> | null = null;
 let cachedAssets: AeroAssets | null = null;
+const partialListeners = new Set<(assets: AeroAssets) => void>();
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function yieldFrame(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
+}
+
+function loadImage(src: string, highPriority = false): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => resolve(img);
+    if (highPriority) {
+      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+    }
+    img.onload = async () => {
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // Image is already loaded even if decode rejects
+        }
+      }
+      resolve(img);
+    };
     img.onerror = (err) => reject(new Error(`Failed to load ${src}: ${String(err)}`));
     img.src = src;
   });
 }
 
+function notifyPartial(assets: AeroAssets) {
+  cachedAssets = assets;
+  partialListeners.forEach((cb) => cb(assets));
+}
+
 /**
- * Flood-fills pure black sky from the top border down (for mountain/forest JPEGs)
+ * Flood-fills pure black sky from the top border down (for mountain/forest images)
  * and feathers 1px ridgeline edges so dark-blue mountain shadows & trees stay intact.
  */
 function keyTopBlackSky(img: HTMLImageElement, blackThreshold: number): HTMLCanvasElement {
@@ -73,7 +95,6 @@ function keyTopBlackSky(img: HTMLImageElement, blackThreshold: number): HTMLCanv
     return mx <= blackThreshold && r + g + b <= blackThreshold * 2.3;
   };
 
-  // Seed along top border and upper sides
   for (let x = 0; x < w; x++) {
     if (isSkyBlack(x)) {
       visited[x] = 1;
@@ -129,7 +150,6 @@ function keyTopBlackSky(img: HTMLImageElement, blackThreshold: number): HTMLCanv
     }
   }
 
-  // Smooth 1px silhouette anti-aliasing along ridgeline boundary
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -149,9 +169,6 @@ function keyTopBlackSky(img: HTMLImageElement, blackThreshold: number): HTMLCanv
   return canvas;
 }
 
-/**
- * Slices a horizontal strip into N frame canvases.
- */
 function sliceHorizontalStrip(img: HTMLImageElement, count: number): HTMLCanvasElement[] {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
@@ -171,9 +188,6 @@ function sliceHorizontalStrip(img: HTMLImageElement, count: number): HTMLCanvasE
   return frames;
 }
 
-/**
- * Slices a sub-rectangle from an already transparent PNG sprite sheet.
- */
 function sliceRegion(
   img: HTMLImageElement,
   sx: number,
@@ -191,9 +205,6 @@ function sliceRegion(
   return c;
 }
 
-/**
- * Converts 5x5 black-background snow/sparkle JPEG into crisp alpha-keyed cells.
- */
 function sliceBlackGridToAlpha(img: HTMLImageElement, cols: number, rows: number) {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
@@ -237,7 +248,6 @@ function sliceBlackGridToAlpha(img: HTMLImageElement, cols: number, rows: number
       if (cCtx) {
         cCtx.drawImage(off, c * cellW, r * cellH, cellW, cellH, 0, 0, cellW, cellH);
       }
-      // Rows 0..2 (up to col 3) are soft snow orbs; row 2 col 4 and rows 3..4 are star sparkles
       if (r < 2 || (r === 2 && c < 4)) {
         snowParticles.push(cell);
       } else {
@@ -253,75 +263,107 @@ export function getCachedAeroAssets(): AeroAssets | null {
   return cachedAssets;
 }
 
-export function loadAeroAssets(): Promise<AeroAssets> {
-  if (cachedAssets) return Promise.resolve(cachedAssets);
+export function loadAeroAssets(onProgress?: (assets: AeroAssets) => void): Promise<AeroAssets> {
+  if (onProgress) {
+    partialListeners.add(onProgress);
+    if (cachedAssets) {
+      onProgress(cachedAssets);
+    }
+  }
+  if (cachedAssets && cachedAssets.lightsFence && cachedAssets.forest && cachedAssets.windMain) {
+    return Promise.resolve(cachedAssets);
+  }
   if (cachedPromise) return cachedPromise;
 
-  cachedPromise = Promise.all([
-    loadImage(ASSET_PATHS.sky),
-    loadImage(ASSET_PATHS.moon),
-    loadImage(ASSET_PATHS.biplane),
-    loadImage(ASSET_PATHS.pilot),
-    loadImage(ASSET_PATHS.propSheet),
-    loadImage(ASSET_PATHS.windSheet),
-    loadImage(ASSET_PATHS.snowSheet),
-    loadImage(ASSET_PATHS.mountainsFar),
-    loadImage(ASSET_PATHS.mountainsMid),
-    loadImage(ASSET_PATHS.forest),
-    loadImage(ASSET_PATHS.cliffRunway),
-    loadImage(ASSET_PATHS.lightsFence),
-  ]).then(
-    ([
+  // Tier 1 (sky + biplane + pilot + propeller + runway) loads first (~207KB total)
+  // so the biplane renders immediately without waiting for scenic layers or CPU keying.
+  const corePromise = Promise.all([
+    loadImage(ASSET_PATHS.sky, true),
+    loadImage(ASSET_PATHS.biplane, true),
+    loadImage(ASSET_PATHS.pilot, true),
+    loadImage(ASSET_PATHS.propSheet, true),
+    loadImage(ASSET_PATHS.cliffRunway, true),
+  ]).then(([sky, biplane, pilot, propSheet, cliffRunway]) => {
+    const propFrames = sliceHorizontalStrip(propSheet, 4);
+    const coreAssets: AeroAssets = {
       sky,
-      moon,
       biplane,
       pilot,
-      propSheet,
-      windSheet,
-      snowSheet,
-      mountainsFarImg,
-      mountainsMidImg,
-      forestImg,
+      propFrames,
       cliffRunway,
-      lightsFence,
-    ]) => {
-      const propFrames = sliceHorizontalStrip(propSheet, 4);
+      moon: null,
+      windMain: null,
+      windWisps: [],
+      snowParticles: [],
+      sparkles: [],
+      mountainsFar: null,
+      mountainsMid: null,
+      forest: null,
+      lightsFence: null,
+    };
+    notifyPartial(coreAssets);
+    return coreAssets;
+  });
 
-      // Wind sheet (1408x704): main wide wind/snow contrail left, two small wisps center & right
-      const windW = windSheet.naturalWidth || 1408;
-      const windH = windSheet.naturalHeight || 704;
-      const windMain = sliceRegion(windSheet, 0, 0, Math.round(windW * 0.47), windH);
-      const windWisps = [
-        sliceRegion(windSheet, Math.round(windW * 0.47), 0, Math.round(windW * 0.25), windH),
-        sliceRegion(windSheet, Math.round(windW * 0.72), 0, Math.round(windW * 0.28), windH),
-      ];
+  // Tier 2 scenic parallax, wind, moon, lights, and snow particles load in parallel
+  // and merge progressively into the active canvas.
+  const windP = loadImage(ASSET_PATHS.windSheet);
+  const moonP = loadImage(ASSET_PATHS.moon);
+  const lightsP = loadImage(ASSET_PATHS.lightsFence);
+  const snowP = loadImage(ASSET_PATHS.snowSheet);
+  const farP = loadImage(ASSET_PATHS.mountainsFar);
+  const midP = loadImage(ASSET_PATHS.mountainsMid);
+  const forestP = loadImage(ASSET_PATHS.forest);
 
-      const { snowParticles, sparkles } = sliceBlackGridToAlpha(snowSheet, 5, 5);
+  cachedPromise = corePromise.then(async (base) => {
+    let current = base;
+    const patch = (next: Partial<AeroAssets>) => {
+      current = { ...current, ...next };
+      notifyPartial(current);
+    };
 
-      const mountainsFar = keyTopBlackSky(mountainsFarImg, 22);
-      const mountainsMid = keyTopBlackSky(mountainsMidImg, 22);
-      const forest = keyTopBlackSky(forestImg, 16);
+    const [windSheet, moon, lightsFence] = await Promise.all([windP, moonP, lightsP]);
+    const windW = windSheet.naturalWidth || 1024;
+    const windH = windSheet.naturalHeight || 512;
+    const windMain = sliceRegion(windSheet, 0, 0, Math.round(windW * 0.47), windH);
+    const windWisps = [
+      sliceRegion(windSheet, Math.round(windW * 0.47), 0, Math.round(windW * 0.25), windH),
+      sliceRegion(windSheet, Math.round(windW * 0.72), 0, Math.round(windW * 0.28), windH),
+    ];
+    patch({ windMain, windWisps, moon, lightsFence });
 
-      const assets: AeroAssets = {
-        sky,
-        moon,
-        biplane,
-        pilot,
-        propFrames,
-        windMain,
-        windWisps,
-        snowParticles,
-        sparkles,
-        mountainsFar,
-        mountainsMid,
-        forest,
-        cliffRunway,
-        lightsFence,
-      };
-      cachedAssets = assets;
-      return assets;
-    }
-  );
+    const [snowSheet, mountainsFarImg, mountainsMidImg, forestImg] = await Promise.all([
+      snowP,
+      farP,
+      midP,
+      forestP,
+    ]);
+
+    await yieldFrame();
+    const { snowParticles, sparkles } = sliceBlackGridToAlpha(snowSheet, 5, 5);
+    patch({ snowParticles, sparkles });
+
+    await yieldFrame();
+    const mountainsFar = keyTopBlackSky(mountainsFarImg, 24);
+    patch({ mountainsFar });
+
+    await yieldFrame();
+    const mountainsMid = keyTopBlackSky(mountainsMidImg, 24);
+    patch({ mountainsMid });
+
+    await yieldFrame();
+    const forest = keyTopBlackSky(forestImg, 18);
+    patch({ forest });
+
+    partialListeners.clear();
+    return current;
+  });
 
   return cachedPromise;
+}
+
+export function preloadAeroAssets(): void {
+  loadAeroAssets().catch(() => {
+    // Non-blocking background warm-up
+  });
 }

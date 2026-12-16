@@ -19,6 +19,7 @@ import {
   handleTestAccountSetup,
   handleTestAccountStatus,
 } from './server/testAccountAuth.ts';
+import { handleSheetsTrackingEvent } from './server/sheetsTracking.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -191,6 +192,18 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
   });
 
+  app.post('/api/tracking/event', async (req, res) => {
+    try {
+      const result = await handleSheetsTrackingEvent(req.body ?? {});
+      res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+    } catch {
+      res.set('Cache-Control', 'no-store').status(502).json({
+        ok: false,
+        errorCode: 'SHEETS_UNREACHABLE',
+      });
+    }
+  });
+
   // Never let unmatched /api/* or /webhooks/* requests fall through to SPA index.html (HTTP 200)
   app.all('/api/*', (req, res) => {
     res.set('Cache-Control', 'no-store').status(405).json({
@@ -226,6 +239,20 @@ async function startServer() {
   app.use(
     '/assets/game-opt',
     express.static(path.resolve(__dirname, 'public/assets/game-opt'), {
+      maxAge: '7d',
+      immutable: true,
+    })
+  );
+  app.use(
+    '/assets/aviator-opt',
+    express.static(path.resolve(__dirname, 'public/assets/aviator-opt'), {
+      maxAge: '7d',
+      immutable: true,
+    })
+  );
+  app.use(
+    '/assets/xmas-opt',
+    express.static(path.resolve(__dirname, 'public/assets/xmas-opt'), {
       maxAge: '7d',
       immutable: true,
     })

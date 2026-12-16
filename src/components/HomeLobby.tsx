@@ -11,7 +11,12 @@ import casinoShortcutImg from '../assets/images/shortcut_casino_gold_17969536574
 import aviatorImg from '../assets/images/card_aviator_crash_1795706802554.jpg';
 import minesGemsImg from '../assets/images/card_mines_gems_1795706803650.jpg';
 import specialLinkGoldBgImg from '../assets/images/special_link_gold_bg_1797443638875.jpg';
-import { XMAS_ASSET_PATHS, XmasLogo } from '../games/xmas-guardians/XmasArtwork';
+import {
+  preloadXmasCoreAssets,
+  XMAS_ASSET_PATHS,
+  XmasLogo,
+} from '../games/xmas-guardians/XmasArtwork';
+import { preloadAeroAssets } from './aviator/aviatorAssets';
 import { preloadFortuneTigerAssets } from '../game/AssetProcessor';
 import {
   GUEST_FLASH_FIRST_BET_BONUS_CENTS,
@@ -384,7 +389,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
         ASSET_URLS.winHalo,
         ASSET_URLS.coinBurst,
       ]);
-    }, 1200);
+      preloadAeroAssets();
+      void preloadXmasCoreAssets();
+    }, 900);
     return () => window.clearTimeout(timer);
   }, []);
 

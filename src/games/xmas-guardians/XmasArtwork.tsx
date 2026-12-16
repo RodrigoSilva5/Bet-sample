@@ -3,108 +3,215 @@ import { XmasSymbolId } from './types';
 
 export const XMAS_ASSET_PATHS = {
   // Street backdrops (Base, Frozen Ice Free Spins, Portals Super Free Spins, Coins Summary)
-  bgBaseStreet: '/assets/aistudio/2860b1fdca61af442856d381874d1312_089e4cf8.jpg',
-  bgBonusIce: '/assets/aistudio/main_resources055_01_676ba03e.jpg',
-  bgBonusPortals: '/assets/aistudio/00afd0d938eef2f46a46cd6d4cea2b6e_c7f06828.jpg',
-  bgBonusCoins: '/assets/aistudio/main_resources056_01_af23a301.jpg',
-  bgDesktopAurora: '/assets/aistudio/55ce1303708f3784989d5a3cc7a50f65_d0f9ed71.jpg',
-  sparkleSheet: '/assets/aistudio/027096a14dc614047b872203bd38a989_0b66f2e3.png',
+  bgBaseStreet: '/assets/xmas-opt/bg_base_street.webp',
+  bgBonusIce: '/assets/xmas-opt/bg_bonus_ice.webp',
+  bgBonusPortals: '/assets/xmas-opt/bg_bonus_portals.webp',
+  bgBonusCoins: '/assets/xmas-opt/bg_bonus_coins.webp',
+  bgDesktopAurora: '/assets/xmas-opt/bg_desktop_aurora.webp',
+  sparkleSheet: '/assets/xmas-opt/sparkle_sheet.webp',
 
-  // Extracted clean transparent atlas sprites
-  logo: '/assets/xmas-guardians/xmas_logo.png',
-  gridFrame: '/assets/xmas-guardians/grid_frame.png',
-  snowMound: '/assets/xmas-guardians/snow_mound.png',
-  guardiansMainHeader: '/assets/xmas-guardians/guardians_header.jpg',
-  guardiansIntroHeader: '/assets/xmas-guardians/guardians_intro_header.jpg',
-  totalMultChest: '/assets/xmas-guardians/total_mult_chest.jpg',
-  megawaysRibbon: '/assets/xmas-guardians/megaways_ribbon.png',
-  garlandBells: '/assets/xmas-guardians/garland_bells.jpg',
-  icicleStrip: '/assets/xmas-guardians/icicle_strip.png',
-  christmasTree: '/assets/xmas-guardians/christmas_tree.png',
+  // Extracted clean transparent atlas sprites (WebP-optimized)
+  logo: '/assets/xmas-opt/xmas_logo.webp',
+  gridFrame: '/assets/xmas-opt/grid_frame.webp',
+  snowMound: '/assets/xmas-opt/snow_mound.webp',
+  guardiansMainHeader: '/assets/xmas-opt/guardians_header.webp',
+  guardiansIntroHeader: '/assets/xmas-opt/guardians_intro_header.webp',
+  totalMultChest: '/assets/xmas-opt/total_mult_chest.webp',
+  megawaysRibbon: '/assets/xmas-opt/megaways_ribbon.webp',
+  garlandBells: '/assets/xmas-opt/garland_bells.webp',
+  icicleStrip: '/assets/xmas-opt/icicle_strip.webp',
+  christmasTree: '/assets/xmas-opt/christmas_tree.webp',
 
   // Festive banners & modal backgrounds from atlases
-  bannerBuyPanel: '/assets/xmas-guardians/banner_buy_panel.png',
-  bannerSpecialPanel: '/assets/xmas-guardians/banner_special_panel.png',
-  modalBuyBg: '/assets/xmas-guardians/modal_buy_bg.png',
-  modalSpecialBg: '/assets/xmas-guardians/modal_special_bg.png',
-  cardBuy1: '/assets/xmas-guardians/card_buy_1.png',
-  cardBuy2: '/assets/xmas-guardians/card_buy_2.png',
-  cardSpecial1: '/assets/xmas-guardians/card_special_1.png',
-  cardSpecial2: '/assets/xmas-guardians/card_special_2.png',
+  bannerBuyPanel: '/assets/xmas-opt/banner_buy_panel.webp',
+  bannerSpecialPanel: '/assets/xmas-opt/banner_special_panel.webp',
+  modalBuyBg: '/assets/xmas-opt/modal_buy_bg.webp',
+  modalSpecialBg: '/assets/xmas-opt/modal_special_bg.webp',
+  cardBuy1: '/assets/xmas-opt/card_buy_1.webp',
+  cardBuy2: '/assets/xmas-opt/card_buy_2.webp',
+  cardSpecial1: '/assets/xmas-opt/card_special_1.webp',
+  cardSpecial2: '/assets/xmas-opt/card_special_2.webp',
 
   // GUI icons
-  uiInfo: '/assets/xmas-guardians/ui_info.png',
-  uiMinus: '/assets/xmas-guardians/ui_minus.png',
-  uiPlus: '/assets/xmas-guardians/ui_plus.png',
-  uiClose: '/assets/xmas-guardians/ui_close.png',
-  uiSoundOn: '/assets/xmas-guardians/ui_sound_on.png',
-  uiSoundOff: '/assets/xmas-guardians/ui_sound_off.png',
-  uiSpinArrows: '/assets/xmas-guardians/ui_spin_arrows.png',
+  uiInfo: '/assets/xmas-opt/ui_info.webp',
+  uiMinus: '/assets/xmas-opt/ui_minus.webp',
+  uiPlus: '/assets/xmas-opt/ui_plus.webp',
+  uiClose: '/assets/xmas-opt/ui_close.webp',
+  uiSoundOn: '/assets/xmas-opt/ui_sound_on.webp',
+  uiSoundOff: '/assets/xmas-opt/ui_sound_off.webp',
+  uiSpinArrows: '/assets/xmas-opt/ui_spin_arrows.webp',
 
   // Win celebrations & coins
-  winNice: '/assets/xmas-guardians/win_nice.png',
-  winMega: '/assets/xmas-guardians/win_mega.png',
-  winSuperb: '/assets/xmas-guardians/win_superb.png',
-  winSensational: '/assets/xmas-guardians/win_sensational.png',
-  coinsCluster: '/assets/xmas-guardians/coins_cluster.png',
-  goldCoinsPile: '/assets/xmas-guardians/gold_coins_pile.png',
-  goldDivider: '/assets/xmas-guardians/gold_divider.png',
+  winNice: '/assets/xmas-opt/win_nice.webp',
+  winMega: '/assets/xmas-opt/win_mega.webp',
+  winSuperb: '/assets/xmas-opt/win_superb.webp',
+  winSensational: '/assets/xmas-opt/win_sensational.webp',
+  coinsCluster: '/assets/xmas-opt/coins_cluster.webp',
+  goldCoinsPile: '/assets/xmas-opt/gold_coins_pile.webp',
+  goldDivider: '/assets/xmas-opt/gold_divider.webp',
 } as const;
 
 const SYMBOL_IMG_MAP: Record<XmasSymbolId, { square: string; tall: string }> = {
   SANTA: {
-    square: '/assets/xmas-guardians/sym_santa.png',
-    tall: '/assets/xmas-guardians/sym_santa_tall.png',
+    square: '/assets/xmas-opt/sym_santa.webp',
+    tall: '/assets/xmas-opt/sym_santa_tall.webp',
   },
   ICE_GIRL: {
-    square: '/assets/xmas-guardians/sym_ice_girl.png',
-    tall: '/assets/xmas-guardians/sym_ice_girl_tall.png',
+    square: '/assets/xmas-opt/sym_ice_girl.webp',
+    tall: '/assets/xmas-opt/sym_ice_girl_tall.webp',
   },
   ELF: {
-    square: '/assets/xmas-guardians/sym_elf.png',
-    tall: '/assets/xmas-guardians/sym_elf_tall.png',
+    square: '/assets/xmas-opt/sym_elf.webp',
+    tall: '/assets/xmas-opt/sym_elf_tall.webp',
   },
   WOLF: {
-    square: '/assets/xmas-guardians/sym_wolf.png',
-    tall: '/assets/xmas-guardians/sym_wolf_tall.png',
+    square: '/assets/xmas-opt/sym_wolf.webp',
+    tall: '/assets/xmas-opt/sym_wolf_tall.webp',
   },
   WREATH: {
-    square: '/assets/xmas-guardians/sym_wreath.png',
-    tall: '/assets/xmas-guardians/sym_wreath_tall.png',
+    square: '/assets/xmas-opt/sym_wreath.webp',
+    tall: '/assets/xmas-opt/sym_wreath_tall.webp',
   },
   ROCKET: {
-    square: '/assets/xmas-guardians/sym_rocket.png',
-    tall: '/assets/xmas-guardians/sym_rocket_tall.png',
+    square: '/assets/xmas-opt/sym_rocket.webp',
+    tall: '/assets/xmas-opt/sym_rocket_tall.webp',
   },
   BAUBLE: {
-    square: '/assets/xmas-guardians/sym_bauble.png',
-    tall: '/assets/xmas-guardians/sym_bauble_tall.png',
+    square: '/assets/xmas-opt/sym_bauble.webp',
+    tall: '/assets/xmas-opt/sym_bauble_tall.webp',
   },
   STAR: {
-    square: '/assets/xmas-guardians/sym_star.png',
-    tall: '/assets/xmas-guardians/sym_star_tall.png',
+    square: '/assets/xmas-opt/sym_star.webp',
+    tall: '/assets/xmas-opt/sym_star_tall.webp',
   },
   CANDY_CANE: {
-    square: '/assets/xmas-guardians/sym_candy_cane.png',
-    tall: '/assets/xmas-guardians/sym_candy_cane_tall.png',
+    square: '/assets/xmas-opt/sym_candy_cane.webp',
+    tall: '/assets/xmas-opt/sym_candy_cane_tall.webp',
   },
   CRACKER: {
-    square: '/assets/xmas-guardians/sym_cracker.png',
-    tall: '/assets/xmas-guardians/sym_cracker_tall.png',
+    square: '/assets/xmas-opt/sym_cracker.webp',
+    tall: '/assets/xmas-opt/sym_cracker_tall.webp',
   },
   WILD: {
-    square: '/assets/xmas-guardians/sym_wild.png',
-    tall: '/assets/xmas-guardians/sym_wild_tall.png',
+    square: '/assets/xmas-opt/sym_wild.webp',
+    tall: '/assets/xmas-opt/sym_wild_tall.webp',
   },
   SCATTER: {
-    square: '/assets/xmas-guardians/sym_scatter.png',
-    tall: '/assets/xmas-guardians/sym_scatter_tall.png',
+    square: '/assets/xmas-opt/sym_scatter.webp',
+    tall: '/assets/xmas-opt/sym_scatter_tall.webp',
   },
   SUPER_SCATTER: {
-    square: '/assets/xmas-guardians/sym_super_scatter.png',
-    tall: '/assets/xmas-guardians/sym_super_scatter_tall.png',
+    square: '/assets/xmas-opt/sym_super_scatter.webp',
+    tall: '/assets/xmas-opt/sym_super_scatter_tall.webp',
   },
 };
+
+const preloadedImageCache = new Map<string, Promise<void>>();
+
+function preloadAndDecodeImage(src: string): Promise<void> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve();
+  }
+  const existing = preloadedImageCache.get(src);
+  if (existing) return existing;
+
+  const promise = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {}).finally(resolve);
+      } else {
+        resolve();
+      }
+    };
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+
+  preloadedImageCache.set(src, promise);
+  return promise;
+}
+
+const XMAS_CORE_URLS: string[] = [
+  XMAS_ASSET_PATHS.logo,
+  XMAS_ASSET_PATHS.bgBaseStreet,
+  XMAS_ASSET_PATHS.guardiansIntroHeader,
+  XMAS_ASSET_PATHS.guardiansMainHeader,
+  XMAS_ASSET_PATHS.gridFrame,
+  XMAS_ASSET_PATHS.megawaysRibbon,
+  XMAS_ASSET_PATHS.icicleStrip,
+  XMAS_ASSET_PATHS.snowMound,
+  XMAS_ASSET_PATHS.christmasTree,
+  XMAS_ASSET_PATHS.totalMultChest,
+  XMAS_ASSET_PATHS.bannerBuyPanel,
+  XMAS_ASSET_PATHS.bannerSpecialPanel,
+  XMAS_ASSET_PATHS.uiInfo,
+  XMAS_ASSET_PATHS.uiMinus,
+  XMAS_ASSET_PATHS.uiPlus,
+  XMAS_ASSET_PATHS.uiSoundOn,
+  XMAS_ASSET_PATHS.uiSoundOff,
+  XMAS_ASSET_PATHS.uiSpinArrows,
+  ...Object.values(SYMBOL_IMG_MAP).flatMap((entry) => [entry.square, entry.tall]),
+];
+
+const XMAS_SECONDARY_URLS: string[] = [
+  XMAS_ASSET_PATHS.bgBonusIce,
+  XMAS_ASSET_PATHS.bgBonusPortals,
+  XMAS_ASSET_PATHS.bgBonusCoins,
+  XMAS_ASSET_PATHS.bgDesktopAurora,
+  XMAS_ASSET_PATHS.modalBuyBg,
+  XMAS_ASSET_PATHS.modalSpecialBg,
+  XMAS_ASSET_PATHS.cardBuy1,
+  XMAS_ASSET_PATHS.cardBuy2,
+  XMAS_ASSET_PATHS.cardSpecial1,
+  XMAS_ASSET_PATHS.cardSpecial2,
+  XMAS_ASSET_PATHS.winNice,
+  XMAS_ASSET_PATHS.winMega,
+  XMAS_ASSET_PATHS.winSuperb,
+  XMAS_ASSET_PATHS.winSensational,
+  XMAS_ASSET_PATHS.coinsCluster,
+  XMAS_ASSET_PATHS.goldCoinsPile,
+  XMAS_ASSET_PATHS.goldDivider,
+  XMAS_ASSET_PATHS.uiClose,
+  XMAS_ASSET_PATHS.garlandBells,
+  XMAS_ASSET_PATHS.sparkleSheet,
+];
+
+let xmasCorePromise: Promise<void> | null = null;
+let xmasSecondaryStarted = false;
+
+export function preloadXmasCoreAssets(onProgress?: (pct: number) => void): Promise<void> {
+  if (xmasCorePromise) {
+    if (onProgress) {
+      xmasCorePromise.then(() => onProgress(100));
+    }
+    return xmasCorePromise;
+  }
+
+  let loaded = 0;
+  const total = XMAS_CORE_URLS.length;
+  xmasCorePromise = Promise.all(
+    XMAS_CORE_URLS.map((url) =>
+      preloadAndDecodeImage(url).then(() => {
+        loaded += 1;
+        onProgress?.(Math.round((loaded / total) * 100));
+      })
+    )
+  ).then(() => {
+    onProgress?.(100);
+  });
+
+  return xmasCorePromise;
+}
+
+export function preloadXmasSecondaryAssets(): void {
+  if (xmasSecondaryStarted) return;
+  xmasSecondaryStarted = true;
+  for (const url of XMAS_SECONDARY_URLS) {
+    void preloadAndDecodeImage(url);
+  }
+}
 
 const SYMBOL_SHORT_LABEL: Record<XmasSymbolId, string> = {
   SANTA: 'NOEL',
@@ -155,6 +262,7 @@ export const XmasLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; className?: string 
     <img
       src={XMAS_ASSET_PATHS.logo}
       alt="Xmas Guardians Megaways"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
       className={`${widthClass} h-auto object-contain select-none pointer-events-none drop-shadow-[0_6px_16px_rgba(0,0,0,0.85)] ${className}`}
@@ -175,6 +283,7 @@ export const TotalMultiplierChest: React.FC<{
           <img
             src={XMAS_ASSET_PATHS.totalMultChest}
             alt="Multiplicador Total"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="w-full h-full object-cover scale-110"
@@ -216,6 +325,7 @@ export const GuardiansTopScene: React.FC<{
         <img
           src={src}
           alt="Guardiões de Natal"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover object-top"
@@ -256,6 +366,7 @@ export const MegawaysRibbon: React.FC<{
           <img
             src={XMAS_ASSET_PATHS.megawaysRibbon}
             alt="Megaways"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="w-full h-auto object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
@@ -299,6 +410,7 @@ export const XmasSymbolArt: React.FC<{
         <img
           src={src}
           alt={SYMBOL_SHORT_LABEL[symbol]}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className={`w-full h-full ${fitClass} select-none pointer-events-none`}

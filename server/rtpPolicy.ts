@@ -1,4 +1,4 @@
-import { TEST_ACCOUNT_USER_ID } from '../src/types/casino.ts';
+import { TEST_ACCOUNT_USER_ID } from './testAccountAuth.ts';
 
 export const VOLATILITY_PROFILE = 'HIGH_VARIANCE' as const;
 
